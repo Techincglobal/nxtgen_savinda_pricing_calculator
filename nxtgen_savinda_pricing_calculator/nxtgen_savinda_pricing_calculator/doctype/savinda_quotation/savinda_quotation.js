@@ -179,6 +179,14 @@ frappe.ui.form.on("Savinda Quotation", {
 			}, __("Manufacturing"));
 		}
 
+		if (!frm.is_new() && frm.doc.docstatus !== 2 && frappe.model.can_create("NPD Request")) {
+			// NPD SAMPLE — a New-Product-Development sample (no Sales Order). Creates an NPD
+			// Request; on approval it becomes a Manufacture Material Request → Production Plan.
+			frm.add_custom_button(__("Create NPD Sample"), function () {
+				_create_npd_sample(frm, { quotation: frm.doc.name });
+			}, __("Manufacturing"));
+		}
+
 		if (!frm.is_new() && frm.doc.status === "Won") {
 			// Lead/Prospect-based quotation has no Customer yet → offer to create one
 			if (!frm.doc.customer) {
@@ -191,11 +199,7 @@ frappe.ui.form.on("Savinda Quotation", {
 				_show_create_so_dialog(frm, "Sales Order");
 			}, __("Manufacturing"));
 
-			// NPD SAMPLE — a New-Product-Development sample (no Sales Order). Creates an NPD
-			// Request; on approval it becomes a Manufacture Material Request → Production Plan.
-			frm.add_custom_button(__("Create NPD Sample"), function () {
-				_create_npd_sample(frm, { quotation: frm.doc.name });
-			}, __("Manufacturing"));
+
 		}
 	},
 
@@ -1117,6 +1121,7 @@ function _create_customer(frm) {
 // Create an NPD sample request (no Sales Order) from a Quotation or Cost Sheet. Prompts for the
 // sample qty + required date, creates the NPD Request, and routes to it for approval.
 function _create_npd_sample(frm, opts) {
+	if (frm.is_dirty()) { frappe.msgprint(__("Save the quotation first.")); return; }
 	frappe.prompt(
 		[
 			{ fieldtype: "Int", fieldname: "sample_qty", label: __("Sample Qty"), reqd: 1, default: 1 },

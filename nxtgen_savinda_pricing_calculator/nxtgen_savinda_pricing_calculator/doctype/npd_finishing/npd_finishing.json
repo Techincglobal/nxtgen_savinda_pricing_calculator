@@ -1,0 +1,31 @@
+{
+ "doctype": "DocType",
+ "name": "NPD Finishing",
+ "module": "Nxtgen Savinda Pricing Calculator",
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "finishing",
+  "remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "finishing",
+   "label": "Finishing",
+   "fieldtype": "Link",
+   "options": "Finishing",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 5
+  },
+  {
+   "fieldname": "remarks",
+   "label": "Remarks",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "columns": 5
+  }
+ ],
+ "permissions": []
+}

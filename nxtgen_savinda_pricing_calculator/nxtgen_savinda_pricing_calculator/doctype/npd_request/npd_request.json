@@ -7,6 +7,7 @@
  "is_submittable": 1,
  "naming_rule": "By \"Naming Series\" field",
  "field_order": [
+  "tab_overview",
   "pricing_type",
   "sample_qty",
   "naming_series",
@@ -17,6 +18,15 @@
   "material_request",
   "required_date",
   "status",
+  "section_sample_manufacturing",
+  "company",
+  "department",
+  "column_sample_manufacturing",
+  "sample_uom",
+  "sample_fg",
+  "sample_bom",
+  "sample_work_order",
+  "sample_batch_signature",
   "section_sources",
   "inquiry",
   "cost_sheet",
@@ -34,8 +44,39 @@
   "color_ref",
   "colors",
   "section_finishings",
+  "finishing_details",
   "finishings",
   "remarks",
+  "tab_technical",
+  "technical_reference",
+  "technical_workstation",
+  "development_status",
+  "development_cost",
+  "section_technical_offset",
+  "full_sheet_size",
+  "cut_sheet_size",
+  "allocated_full_sheets",
+  "allocated_cut_sheets",
+  "no_of_cuts",
+  "no_of_ups",
+  "section_technical_flexo",
+  "reel_width_mm",
+  "reel_length_m",
+  "reel_area_sqm",
+  "slit_width",
+  "repeat_teeth",
+  "repeat_ups",
+  "repeat_gap_mm",
+  "across_ups",
+  "across_gap_mm",
+  "across_material_width_mm",
+  "section_technical_digital",
+  "digital_material",
+  "digital_sheet_size",
+  "digital_allocated_sheets",
+  "digital_ups",
+  "section_required_materials",
+  "required_materials",
   "section_flexo_hdr",
   "winding_direction",
   "core_size",
@@ -55,6 +96,7 @@
   "artwork_approved_by",
   "artwork_approved_on",
   "artwork_remarks",
+  "tab_approvals",
   "section_approvals",
   "created_by_name",
   "created_on",
@@ -71,7 +113,7 @@
    "fieldname": "pricing_type",
    "fieldtype": "Select",
    "label": "Pricing Type",
-   "options": "Offset\nFlexo",
+   "options": "Offset\nFlexo\nDigital",
    "default": "Offset",
    "reqd": 1,
    "in_list_view": 1,
@@ -107,7 +149,8 @@
    "fieldtype": "Link",
    "label": "Production Plan",
    "options": "Production Plan",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "workflow_state",
@@ -234,7 +277,9 @@
   {
    "fieldname": "finishings",
    "fieldtype": "Small Text",
-   "label": "Finishings"
+   "label": "Finishings",
+   "hidden": 1,
+   "read_only": 1
   },
   {
    "fieldname": "remarks",
@@ -286,36 +331,50 @@
   {
    "fieldname": "tab_break_artwork",
    "fieldtype": "Tab Break",
-   "label": "Artwork & Approval"
+   "label": "Artwork & Approval",
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "section_break_artwork",
    "fieldtype": "Section Break",
-   "label": "Artwork & Approval"
+   "label": "Artwork & Approval",
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "artwork_no",
    "fieldtype": "Data",
-   "label": "Artwork No"
+   "label": "Artwork No",
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "artwork_version",
    "fieldtype": "Data",
-   "label": "Artwork Version"
+   "label": "Artwork Version",
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "artwork_file",
    "fieldtype": "Attach",
-   "label": "Artwork File"
+   "label": "Artwork File",
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "color_reference",
    "fieldtype": "Data",
-   "label": "Color Reference"
+   "label": "Color Reference",
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "column_break_art",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "artwork_status",
@@ -326,7 +385,9 @@
    "read_only": 1,
    "allow_on_submit": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "artwork_approved_by",
@@ -334,20 +395,26 @@
    "label": "Artwork Approved By",
    "options": "User",
    "read_only": 1,
-   "allow_on_submit": 1
+   "allow_on_submit": 1,
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "artwork_approved_on",
    "fieldtype": "Datetime",
    "label": "Artwork Approved On",
    "read_only": 1,
-   "allow_on_submit": 1
+   "allow_on_submit": 1,
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "artwork_remarks",
    "fieldtype": "Small Text",
    "label": "Artwork Remarks",
-   "allow_on_submit": 1
+   "allow_on_submit": 1,
+   "hidden": 1,
+   "reqd": 0
   },
   {
    "fieldname": "section_approvals",
@@ -410,6 +477,246 @@
    "no_copy": 1,
    "print_hide": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "tab_overview",
+   "label": "Overview",
+   "fieldtype": "Tab Break"
+  },
+  {
+   "fieldname": "tab_technical",
+   "label": "Technical Details",
+   "fieldtype": "Tab Break"
+  },
+  {
+   "fieldname": "technical_reference",
+   "label": "Technical Reference",
+   "fieldtype": "Small Text",
+   "description": "Review copied specifications for this sample. Enter sample allocations separately from commercial production quantities."
+  },
+  {
+   "fieldname": "technical_workstation",
+   "label": "Printing Machine / Workstation",
+   "fieldtype": "Link",
+   "options": "Workstation"
+  },
+  {
+   "fieldname": "development_status",
+   "label": "Development Status",
+   "fieldtype": "Select",
+   "options": "Pending\nIn Development\nSample Completed\nRevision Required\nApproved",
+   "default": "Pending"
+  },
+  {
+   "fieldname": "development_cost",
+   "label": "Product Development Cost (LKR)",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "section_technical_offset",
+   "label": "Offset Technical Details",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.pricing_type=='Offset'"
+  },
+  {
+   "fieldname": "full_sheet_size",
+   "label": "Full Sheet Size (inch)",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "cut_sheet_size",
+   "label": "Cut Sheet Size (inch)",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "allocated_full_sheets",
+   "label": "Allocated Full Sheets",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "allocated_cut_sheets",
+   "label": "Allocated Cut Sheets",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "no_of_cuts",
+   "label": "No of Cuts",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "no_of_ups",
+   "label": "No of Ups",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "section_technical_flexo",
+   "label": "Flexo Technical Details",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.pricing_type=='Flexo'"
+  },
+  {
+   "fieldname": "reel_width_mm",
+   "label": "Reel Width (mm)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "reel_length_m",
+   "label": "Allocated Reel Length (m)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "reel_area_sqm",
+   "label": "Allocated Reel Area (m\u00b2)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "slit_width",
+   "label": "Slit Width",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "repeat_teeth",
+   "label": "Cylinder / Repeat Teeth",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "repeat_ups",
+   "label": "No of Repeats",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "repeat_gap_mm",
+   "label": "Repeat Gap (mm)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "across_ups",
+   "label": "Across Ups",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "across_gap_mm",
+   "label": "Across Gap (mm)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "across_material_width_mm",
+   "label": "Across Material Width (mm)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "section_technical_digital",
+   "label": "Digital Technical Details",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.pricing_type=='Digital'"
+  },
+  {
+   "fieldname": "digital_material",
+   "label": "Material",
+   "fieldtype": "Link",
+   "options": "Item"
+  },
+  {
+   "fieldname": "digital_sheet_size",
+   "label": "Sheet Size",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "digital_allocated_sheets",
+   "label": "Allocated Sheets",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "digital_ups",
+   "label": "Ups",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "tab_approvals",
+   "fieldtype": "Tab Break",
+   "label": "Approvals"
+  },
+  {
+   "fieldname": "finishing_details",
+   "fieldtype": "Table",
+   "label": "Finishings",
+   "options": "NPD Finishing"
+  },
+  {
+   "fieldname": "section_required_materials",
+   "label": "Required Materials",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "required_materials",
+   "label": "Required Materials",
+   "fieldtype": "Table",
+   "options": "NPD Required Material",
+   "description": "Total material consumption for the entire Sample Qty. Approval creates a single-level sample BOM from these rows."
+  },
+  {
+   "fieldname": "section_sample_manufacturing",
+   "fieldtype": "Section Break",
+   "label": "Sample Manufacturing"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Company"
+  },
+  {
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "options": "Department",
+   "label": "Department"
+  },
+  {
+   "fieldname": "column_sample_manufacturing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sample_uom",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "label": "Sample UOM",
+   "default": "Nos"
+  },
+  {
+   "fieldname": "sample_fg",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Sample Finished Good",
+   "read_only": 1,
+   "no_copy": 1,
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "sample_bom",
+   "fieldtype": "Link",
+   "options": "BOM",
+   "label": "Sample BOM",
+   "read_only": 1,
+   "no_copy": 1,
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "sample_batch_signature",
+   "fieldtype": "Data",
+   "label": "Sample Batch Signature",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "sample_work_order",
+   "label": "Sample Work Order",
+   "fieldtype": "Link",
+   "options": "Work Order",
+   "read_only": 1,
+   "allow_on_submit": 1,
+   "no_copy": 1
   }
  ],
  "links": [],

@@ -1,0 +1,51 @@
+{
+ "doctype": "DocType",
+ "name": "NPD Required Material",
+ "module": "Nxtgen Savinda Pricing Calculator",
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "item_code",
+  "item_name",
+  "uom",
+  "qty"
+ ],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "label": "Material",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 4
+  },
+  {
+   "fieldname": "item_name",
+   "label": "Material Name",
+   "fieldtype": "Data",
+   "fetch_from": "item_code.item_name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "uom",
+   "label": "UOM",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "qty",
+   "label": "Required Qty",
+   "fieldtype": "Float",
+   "reqd": 1,
+   "non_negative": 1,
+   "in_list_view": 1,
+   "columns": 3
+  }
+ ],
+ "permissions": []
+}

@@ -25,8 +25,18 @@ frappe.ui.form.on("Opportunity", {
 				}
 			};
 		});
-		// NPD is now created from the Savinda Quotation (as an NPD-type Sales Order),
-		// so the Inquiry no longer offers "Create NPD Request".
+		if (!frm.is_new() && frappe.model.can_create("NPD Request")) {
+			frm.add_custom_button(__("Create NPD Request"), function () {
+				if (frm.is_dirty()) { frappe.msgprint(__("Save the Inquiry first.")); return; }
+				frappe.call({
+					method: "nxtgen_savinda_pricing_calculator.api.production_plan.create_npd_request_from_inquiry",
+					args: {opportunity: frm.doc.name}, freeze: true,
+					callback: function (r) {
+						if (r.message && r.message.npd_request) frappe.set_route("Form", "NPD Request", r.message.npd_request);
+					}
+				});
+			}, __("Create"));
+		}
 
 		frm.add_custom_button(__("Create Cost Sheet"), function () {
 			// Check if a cost sheet already exists for this inquiry

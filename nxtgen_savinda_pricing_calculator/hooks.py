@@ -55,7 +55,6 @@ doctype_js = {
 	# A finished good may receive new dated / quantity pricing after its original
 	# quotation has been completed.  Keep this on the FG Item itself.
 	"Item":            "public/js/item.js",
-	"NPD Request":     "public/js/npd_request.js",
 }
 
 jinja = {
@@ -92,9 +91,6 @@ doc_events = {
 			"nxtgen_savinda_pricing_calculator.api.production_plan.validate_packing_details",
 		],
 		"on_update": "nxtgen_savinda_pricing_calculator.api.production_plan.on_production_plan_update",
-	},
-	"NPD Request": {
-		"on_update": "nxtgen_savinda_pricing_calculator.api.production_plan.on_npd_request_update",
 	},
 	"Stock Entry": {
 		# Cap base-material WIP transfers at the plan's Full Sheets + Re-Issue Count. Narrowly

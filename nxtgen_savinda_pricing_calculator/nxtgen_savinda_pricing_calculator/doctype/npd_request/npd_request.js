@@ -2,66 +2,66 @@
 // NPD Request — new-product request: create FG items, confirm BOM, create Production Plan.
 
 frappe.ui.form.on("NPD Request", {
+	setup(frm) {
+		frm.set_query("department", () => ({filters: {is_group: 0, company: frm.doc.company}}));
+		frm.set_query("item_code", "required_materials", function () {
+			return {filters: {
+				item_group: ["descendants of (inclusive)", "Raw Material"],
+				disabled: 0, is_stock_item: 1, has_variants: 0,
+			}};
+		});
+	},
 	refresh(frm) {
-		if (frm.is_new()) return;
-
-		var PP = "nxtgen_savinda_pricing_calculator.api.production_plan.";
-		var DT = "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.npd_request.";
-
-		// ── Artwork approval (same pattern as Cost Sheet) ──
-		var roles = frappe.user_roles || [];
-		var can_approve = roles.indexOf("Artwork Approver") >= 0 || roles.indexOf("System Manager") >= 0;
-		var status = frm.doc.artwork_status || "Pending";
-		var color = status === "Approved" ? "green" : (status === "Rejected" ? "red" : "orange");
-		frm.dashboard.set_headline(
-			'Artwork: <span class="indicator ' + color + '">' + status + "</span>"
-			+ (frm.doc.artwork_approved_by ? " by " + frappe.utils.escape_html(frm.doc.artwork_approved_by) : "")
-		);
-		if (can_approve && status !== "Approved") {
-			frm.add_custom_button(__("Approve Artwork"), function () {
-				_artwork_action(frm, DT + "approve_artwork", "Approve Artwork");
-			}, __("Artwork"));
-		}
-		if (can_approve && status !== "Rejected") {
-			frm.add_custom_button(__("Reject Artwork"), function () {
-				_artwork_action(frm, DT + "reject_artwork", "Reject Artwork");
-			}, __("Artwork"));
-		}
-
-		// ── Actions ──
-		// FG Items are created on the Cost Sheet (before the NPD); the BOM team creates/
-		// confirms BOMs on the Production Plan (BOM Validation). The NPD stays light.
-
-		// Open BOM Builder from the NPD's related Cost Sheet (BOM team creates BOMs here).
-		if (frm.doc.cost_sheet) {
-			frm.add_custom_button(__("Open BOM Builder"), function () {
-				window.open(frappe.urllib.get_full_url("/app/bom-builder?cost_sheet=" + encodeURIComponent(frm.doc.cost_sheet)));
+		if (frm.doc.inquiry && frm.doc.docstatus === 0) {
+			frm.add_custom_button(__("Fetch Inquiry Finishings"), function () {
+				const fetch = function () {
+					frappe.call({
+						method: "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.npd_request.get_inquiry_finishings",
+						args: {inquiry: frm.doc.inquiry}, freeze: true,
+						callback: function (r) {
+							frm.clear_table("finishing_details");
+							(r.message || []).forEach(row => frm.add_child("finishing_details", row));
+							frm.set_value("finishings", [...new Set((r.message || []).map(row => row.finishing))].join(", "));
+							frm.refresh_field("finishing_details");
+							frm.dirty();
+						}
+					});
+				};
+				if ((frm.doc.finishing_details || []).length || frm.doc.finishings) {
+					frappe.confirm(__("Replace the current finishings with the Inquiry finishings?"), fetch);
+				} else { fetch(); }
 			}, __("Actions"));
 		}
+		if (frm.is_new()) return;
 
-		if (!frm.doc.production_plan) {
-			frm.add_custom_button(__("Create Production Plan"), function () {
-				// BOMs are NOT required up-front — items without a BOM are fetched onto the
-				// plan and flagged for the BOM team (Open BOM Builder → Sync BOMs there).
-				frappe.call({
-					method: PP + "create_plan_from_npd", args: { npd_request: frm.doc.name },
-					freeze: true, freeze_message: __("Creating Production Plan…"),
-					callback: function (r) {
-						var m = r.message || {};
-						if (m.production_plan) {
-							if (m.needs_bom) {
-								frappe.show_alert({ message: __("Plan created. Some items need a BOM — sent to the BOM team."), indicator: "orange" });
+		if (frm.doc.docstatus === 1 && frm.doc.workflow_state === "Approved" && (!frm.doc.sample_bom || !frm.doc.sample_fg)) {
+			frm.add_custom_button(__("Complete Sample Manufacturing"), () => {
+				frm.call({doc: frm.doc, method: "complete_sample_manufacturing", freeze: true,
+					freeze_message: __("Completing sample Item and BOM…"),
+					callback: () => frm.reload_doc()});
+			}, __("Actions"));
+		}
+		for (const [field, doctype, label] of [["sample_fg", "Item", "Sample FG"], ["sample_bom", "BOM", "Sample BOM"],
+			["sample_work_order", "Work Order", "Work Order"], ["material_request", "Material Request", "Material Request"], ["production_plan", "Production Plan", "Production Plan"]]) {
+			if (frm.doc[field]) frm.add_custom_button(__(label), () => frappe.set_route("Form", doctype, frm.doc[field]), __("View"));
+		}
+		if (frm.doc.docstatus === 1 && frm.doc.workflow_state === "Approved" && frm.doc.sample_bom && frm.doc.sample_fg && frappe.model.can_create("Work Order")) {
+			frm.add_custom_button(__("Create Work Order"), () => {
+				const fields = [["fg_warehouse", "Finished Goods Warehouse", 1], ["source_warehouse", "Source Warehouse", 0], ["wip_warehouse", "Work In Progress Warehouse", 0]];
+				frappe.prompt(fields.map(([fieldname, label, reqd]) => ({fieldname, label: __(label), reqd, fieldtype: "Link", options: "Warehouse",
+					get_query: () => ({filters: {company: frm.doc.company, is_group: 0, disabled: 0}})})), values => {
+					frm.call({doc: frm.doc, method: "create_work_order", args: values, freeze: true,
+						freeze_message: __("Creating sample Work Order…"), callback: r => {
+							if (r.message && r.message.work_order) {
+								frm.reload_doc();
+								frappe.set_route("Form", "Work Order", r.message.work_order);
 							}
-							frappe.set_route("Form", "Production Plan", m.production_plan);
-						}
-					},
-				});
-			}, __("Create"));
-		} else {
-			frm.add_custom_button(__("View Production Plan"), function () {
-				frappe.set_route("Form", "Production Plan", frm.doc.production_plan);
+						}});
+				}, __("Sample Work Order"), __("Create"));
 			}, __("Create"));
 		}
+
+		if (frm.doc.docstatus === 0) frm.dashboard.set_headline(__("Enter total materials for the entire Sample Qty. Approval creates the sample FG and submitted BOM. Then use Create Work Order to manufacture the sample."));
 
 		// ── Print / PDF (format by pricing type) ──
 		frm.add_custom_button(__("Download PDF"), function () {
@@ -73,19 +73,18 @@ frappe.ui.form.on("NPD Request", {
 	},
 });
 
-function _artwork_action(frm, method, title) {
-	var d = new frappe.ui.Dialog({
-		title: __(title),
-		fields: [{ fieldname: "remarks", fieldtype: "Small Text", label: __("Remarks") }],
-		primary_action_label: __(title),
-		primary_action: function (values) {
-			frappe.call({
-				method: method,
-				args: { npd_request: frm.doc.name, remarks: values.remarks || "" },
-				freeze: true,
-				callback: function () { d.hide(); frm.reload_doc(); frappe.show_alert({ message: __("Done."), indicator: "green" }); },
-			});
-		},
-	});
-	d.show();
-}
+frappe.ui.form.on("NPD Required Material", {
+	item_code(frm, cdt, cdn) {
+		const row = locals[cdt][cdn];
+		const item = row.item_code;
+		if (!item) {
+			frappe.model.set_value(cdt, cdn, "uom", "");
+			return;
+		}
+		frappe.db.get_value("Item", item, "stock_uom").then(r => {
+			if (locals[cdt] && locals[cdt][cdn] && locals[cdt][cdn].item_code === item) {
+				frappe.model.set_value(cdt, cdn, "uom", (r.message || {}).stock_uom || "");
+			}
+		});
+	}
+});

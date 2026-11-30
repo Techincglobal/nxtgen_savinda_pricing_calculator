@@ -63,6 +63,8 @@ def after_install():
 	_ensure_workflow()
 	_ensure_quotation_workflow()
 	_ensure_npd_request_workflow()
+	from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.sample_manufacturing import ensure_sample_group
+	ensure_sample_group()
 	_ensure_packing_workflow()
 	_seed_install_only_fixtures()
 	from frappe.modules.patch_handler import run_single
@@ -101,6 +103,8 @@ def after_migrate():
 	_ensure_workflow()
 	_ensure_quotation_workflow()
 	_ensure_npd_request_workflow()
+	from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.sample_manufacturing import ensure_sample_group
+	ensure_sample_group()
 	_ensure_packing_workflow()
 	# Legacy transaction/workflow conversions are explicit repair operations only.
 	# Installing/updating must not rewrite existing plans or deactivate site workflows.

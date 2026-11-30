@@ -160,7 +160,9 @@ def _first_fg_context_from_so(so, items=None):
 # ── NPD Request: seed from a source (LIGHT — header only; FGs live on the Cost Sheet) ──
 def _npd_from_cost_sheet(doc, cs_name):
 	cs = frappe.get_doc("Cost Sheet", cs_name)
+	cs.check_permission("read")
 	doc.cost_sheet = cs.name
+	doc.pricing_type = cs.get("pricing_type") or "Offset"
 	if cs.get("inquiry"):
 		doc.inquiry = cs.get("inquiry")
 	doc.customer_name = cs.get("customer_name") or doc.customer_name
@@ -185,22 +187,34 @@ def _npd_from_cost_sheet(doc, cs_name):
 		if pl:
 			doc.finishings = jt_api._finishings_text(pl)
 			doc.color_ref = pl.get("color_reference") or doc.color_ref
+		doc.technical_reference = "Specifications copied from Cost Item {0}, Calculation {1}. Review for this sample.".format(r.item, ctx.get("calculation_breakdown") or "")
+		doc.full_sheet_size = jt_api._size_str(cb.get("full_sheet_l"), cb.get("full_sheet_w"))
+		doc.cut_sheet_size = jt_api._size_str(cb.get("cut_sheet_l"), cb.get("cut_sheetw"))
+		doc.no_of_cuts = cint(cb.get("no_of_cuts"))
+		doc.no_of_ups = cint(cb.get("no_of_ups"))
+		doc.reel_width_mm = flt(cb.get("_reel_width"))
+		doc.across_material_width_mm = doc.reel_width_mm
+		doc.across_ups = cint(cb.get("no_of_ups"))
+		# Allocation quantities are deliberately left for the sample development team.
 		break
 
 
 def _npd_from_inquiry(doc, opp_name):
-	opp = frappe.db.get_value(
-		"Opportunity", opp_name,
-		["party_name", "customer_name", "custom_subject", "custom_colour"], as_dict=True,
-	) or {}
+	opp = frappe.get_doc("Opportunity", opp_name)
+	opp.check_permission("read")
 	doc.inquiry = opp_name
 	doc.customer_name = opp.get("customer_name") or opp.get("party_name") or doc.customer_name
 	doc.job_title = opp.get("custom_subject") or doc.job_title
+	department = opp.get("custom_department") or ""
+	for pricing in ("Offset", "Flexo", "Digital"):
+		if pricing.lower() in department.lower():
+			doc.pricing_type = pricing
+			break
 	if opp.get("custom_colour"):
 		doc.colors = cint(opp.get("custom_colour"))
 	if opp.get("customer_name") and frappe.db.exists("Customer", {"customer_name": opp.get("customer_name")}):
 		doc.customer = frappe.db.get_value("Customer", {"customer_name": opp.get("customer_name")}, "name")
-	cs = frappe.db.get_value("Cost Sheet", {"inquiry": opp_name}, "name", order_by="creation desc")
+	cs = frappe.db.get_value("Cost Sheet", {"inquiry": opp_name, "docstatus": ["<", 2]}, "name", order_by="creation desc")
 	if cs:
 		_npd_from_cost_sheet(doc, cs)
 		doc.inquiry = opp_name
@@ -208,9 +222,10 @@ def _npd_from_inquiry(doc, opp_name):
 
 @frappe.whitelist()
 def create_npd_request_from_inquiry(opportunity):
+	frappe.has_permission("NPD Request", "create", throw=True)
 	doc = frappe.new_doc("NPD Request")
 	_npd_from_inquiry(doc, opportunity)
-	doc.insert(ignore_permissions=True)
+	doc.insert()
 	return {"npd_request": doc.name}
 
 
@@ -702,6 +717,8 @@ def create_production_plan_from_source(source_type, source_name, selections=None
 	ALL fetched items go to custom_ticket_items; only the BOM-ready ones also go to po_items
 	(ERPNext requires a BOM there). Items without a BOM stay on the ticket and are flagged
 	for the BOM team — no hard block, so items can be fetched before BOMs exist."""
+	if source_type == "NPD Request":
+		return create_plan_from_npd_mr(source_name)
 	coverage = None
 	if source_type == "Sales Order":
 		from nxtgen_savinda_pricing_calculator.api.production_plan_coverage import existing_plans, order_coverage
@@ -913,13 +930,9 @@ def _gather_ticket(source_type, source_name, sales_order_items=None, quantities=
 		pricing = src.pricing_type or "Offset"
 		sample_qty = flt(src.get("sample_qty")) or 1
 		lines = []
-		# NPD Request is now a light doc — FGs come from its Cost Sheet's cost items
-		# (FG Items are created on the Cost Sheet before the NPD).
-		for fg in _fgs_from_cost_sheet(src.get("cost_sheet")):
-			geom = {"description": fg["item_name"], "cost_item": fg["cost_item"],
-				"calculation_breakdown": fg["calculation_breakdown"]}
-			bom = _resolve_bom_no(fg["fg_item"]) if fg["fg_item"] else None
-			lines.append(_ticket_line(fg["fg_item"], sample_qty, geom, bom))
+		for fg in _npd_sample_fg_items(src):
+			geom = {"description": src.get("job_title") or fg["item_code"]}
+			lines.append(_ticket_line(fg["item_code"], sample_qty, geom, fg["bom_no"]))
 		library = jt_api._pl(jt_api._pl_name_for_fg(lines[0]["fg_item"])) if lines else {}
 		header = {
 			"custom_npd_request": src.name, "custom_customer": src.customer,
@@ -1118,6 +1131,17 @@ def validate_confirm_bom(doc, method=None):
 	"""Require planning, assembly and subassembly items when confirming the BOM."""
 	previous = doc.get_doc_before_save()
 	if not previous or previous.get("workflow_state") != "BOM Validation" or doc.get("workflow_state") != "Supply Chain Validation":
+		return
+
+	# Sample BOMs are intentionally single-level, with no generated subassemblies.
+	# Commercial plans retain the full planning/assembly/subassembly requirements.
+	if doc.get("custom_ticket_type") == "NPD" and doc.get("custom_npd_request"):
+		npd = frappe.get_doc("NPD Request", doc.custom_npd_request)
+		if npd.docstatus != 1 or not npd.get("sample_fg") or not npd.get("sample_bom"):
+			frappe.throw("Approve the linked NPD sample and its BOM first.")
+		rows = doc.get("po_items") or []
+		if len(rows) != 1 or rows[0].get("item_code") != npd.sample_fg or rows[0].get("bom_no") != npd.sample_bom or flt(rows[0].get("planned_qty")) != flt(npd.sample_qty):
+			frappe.throw("Assembly Items must contain the approved NPD sample FG, BOM and Sample Qty.")
 		return
 
 	missing = []
@@ -2076,85 +2100,88 @@ def _npd_warehouse(item_code=None):
 
 def _npd_sample_fg_items(npd):
 	"""FG items to manufacture for an NPD sample (qty = sample_qty), resolved from the linked
-	Cost Sheet's cost items (the FG items created for them, incl. variants)."""
-	qty = cint(npd.get("sample_qty")) or 1
-	cost_items = []
-	if npd.get("cost_sheet") and frappe.db.exists("Cost Sheet", npd.cost_sheet):
-		cs = frappe.get_doc("Cost Sheet", npd.cost_sheet)
-		cost_items = [r.item for r in (cs.get("pricing_list") or []) if r.item]
-	out, seen = [], set()
-	for ci in cost_items:
-		for it in frappe.get_all("Item", filters={"custom_cost_item": ci, "disabled": 0}, pluck="name"):
-			if it not in seen:
-				seen.add(it)
-				out.append({"item_code": it, "qty": qty})
-	return out
+	NPD's dedicated sample FG and submitted batch BOM only."""
+	if not npd.get("sample_fg") or not npd.get("sample_bom"):
+		frappe.throw("Approve the NPD sample FG and BOM before creating manufacturing documents.")
+	item = frappe.get_doc("Item", npd.sample_fg)
+	bom = frappe.get_doc("BOM", npd.sample_bom)
+	if item.disabled or bom.docstatus != 1 or not bom.is_active or bom.item != item.name:
+		frappe.throw("The sample FG must be enabled and its linked sample BOM active and submitted.")
+	return [{"item_code": item.name, "qty": flt(npd.sample_qty), "bom_no": bom.name}]
+
 
 
 def _create_npd_material_request(npd):
-	"""Create + submit a Manufacture Material Request for the NPD sample FG items; link it back
-	on the NPD Request. Idempotent (reuses an existing linked Material Request)."""
-	if npd.get("material_request") and frappe.db.exists("Material Request", npd.material_request):
-		return npd.material_request
+	"""Preserve the existing single Manufacture MR on approval, in the same transaction."""
+	if npd.get("material_request"):
+		mr = frappe.get_doc("Material Request", npd.material_request)
+		if mr.docstatus != 1 or len(mr.items) != 1 or mr.items[0].item_code != npd.sample_fg or flt(mr.items[0].qty) != flt(npd.sample_qty):
+			frappe.throw("The existing Material Request does not match this approved sample batch.")
+		return mr.name
 	fgs = _npd_sample_fg_items(npd)
-	if not fgs:
-		frappe.throw("No Finished-Good items found for this NPD sample. Create the FG items on the "
-		             "Cost Sheet / Quotation first.")
-	sched = npd.get("required_date") or add_days(today(), 7)
+	sched = max(getdate(npd.get("required_date") or add_days(today(), 7)), getdate(today()))
 	mr = frappe.new_doc("Material Request")
 	mr.material_request_type = "Manufacture"
-	mr.company = jt_api._default_company()
+	mr.company = npd.company
+	if mr.meta.has_field("custom_department"):
+		mr.custom_department = npd.department
+	# Site validation requires requester details when there is no PP yet.
+	# NPD -> MR -> PP intentionally has no Production Plan link at this point.
+	if mr.meta.has_field("custom_requested_by"):
+		employee = frappe.db.get_value("Employee", {"user_id": frappe.session.user,
+			"company": npd.company, "status": "Active"}, ["name", "employee_name"], as_dict=True)
+		if not employee:
+			frappe.throw("Link an active Employee in the NPD Company to your user before approving the sample Material Request.")
+		mr.custom_requested_by = employee.name
+		if mr.meta.has_field("custom_employee_name"):
+			mr.custom_employee_name = employee.employee_name
 	mr.transaction_date = today()
 	mr.schedule_date = sched
 	for fg in fgs:
-		mr.append("items", {
-			"item_code":     fg["item_code"],
-			"qty":           fg["qty"],
-			"schedule_date": sched,
-			"warehouse":     _npd_warehouse(fg["item_code"]),
-			"uom":           frappe.db.get_value("Item", fg["item_code"], "stock_uom") or "Nos",
-		})
+		warehouse = frappe.db.get_value("Item Default", {"parent": fg["item_code"], "company": npd.company}, "default_warehouse")
+		if not warehouse:
+			warehouse = frappe.db.get_value("Warehouse", {"company": npd.company, "is_group": 0, "disabled": 0}, "name")
+		if not warehouse:
+			frappe.throw("Configure an enabled sample warehouse in the NPD Company.")
+		mr.append("items", {"item_code": fg["item_code"], "qty": fg["qty"],
+			"schedule_date": sched, "warehouse": warehouse, "uom": npd.sample_uom})
+	# Preserve the pre-existing NPD approval automation: create and submit this
+	# Manufacture request internally, without introducing a new approval step.
+	# The NPD approver has already authorized this fixed sample-only payload.
 	mr.insert(ignore_permissions=True)
 	mr.submit()
-	frappe.db.set_value("NPD Request", npd.name, "material_request", mr.name)
-	frappe.db.commit()
+	npd.db_set("material_request", mr.name)
 	return mr.name
-
-
-def on_npd_request_update(doc, method=None):
-	"""When an NPD Request reaches Approved (workflow), auto-create its Manufacture Material
-	Request for the sample FG items."""
-	if doc.get("workflow_state") != "Approved":
-		return
-	before = doc.get_doc_before_save()
-	if before and before.get("workflow_state") == "Approved":
-		return
-	if doc.get("material_request") and frappe.db.exists("Material Request", doc.material_request):
-		return
-	mr = _create_npd_material_request(doc)
-	frappe.msgprint("Material Request <b>{0}</b> (Manufacture) created for the NPD sample. "
-	                "Use 'Create Production Plan' next.".format(mr), indicator="green", alert=True)
 
 
 @frappe.whitelist()
 def create_plan_from_npd_mr(npd_request):
 	"""Create a DRAFT Production Plan natively from the NPD Request's Material Request
 	(get_items_from = Material Request) so the standard Work Order pipeline runs for the sample."""
+	frappe.db.sql("select name from `tabNPD Request` where name=%s for update", npd_request)
 	npd = frappe.get_doc("NPD Request", npd_request)
+	npd.check_permission("write")
+	if npd.docstatus != 1 or npd.get("workflow_state") != "Approved":
+		frappe.throw("Approve the NPD Request before creating a Production Plan.")
+	_npd_sample_fg_items(npd)
 	if not npd.get("material_request") or not frappe.db.exists("Material Request", npd.material_request):
 		frappe.throw("No Material Request yet — approve the NPD Request first.")
 	if npd.get("production_plan") and frappe.db.exists("Production Plan", npd.production_plan):
 		return {"production_plan": npd.production_plan, "existing": True}
 	mr = frappe.get_doc("Material Request", npd.material_request)
 	pp = frappe.new_doc("Production Plan")
-	pp.company = jt_api._default_company()
+	pp.company = npd.company
 	pp.posting_date = today()
 	pp.get_items_from = "Material Request"
 	pp.append("material_requests", {"material_request": mr.name, "material_request_date": mr.transaction_date})
-	try:
-		pp.get_items()
-	except Exception:
-		frappe.log_error(frappe.get_traceback(), "create_plan_from_npd_mr: get_items failed")
+	if mr.docstatus != 1 or len(mr.items) != 1 or mr.items[0].item_code != npd.sample_fg or flt(mr.items[0].qty) != flt(npd.sample_qty):
+		frappe.throw("The Material Request does not match the approved NPD sample.")
+	pp.get_items()
+	if len(pp.get("po_items") or []) != 1 or pp.po_items[0].item_code != npd.sample_fg:
+		frappe.throw("No unplanned sample quantity remains on this Material Request.")
+	pp.po_items[0].bom_no = npd.sample_bom
+	pp.po_items[0].planned_qty = flt(npd.sample_qty)
+	pp.custom_department = npd.department
 	pp.custom_ticket_type = "NPD"
 	pp.custom_pricing_type = "Flexo" if (npd.get("pricing_type") == "Flexo") else "Offset"
 	pp.custom_customer = npd.get("customer") or ""
@@ -2168,9 +2195,8 @@ def create_plan_from_npd_mr(npd_request):
 	needs_bom = not (pp.get("po_items") or [])
 	pp.custom_needs_bom = 1 if needs_bom else 0
 	pp.custom_bom_confirmed = 0 if needs_bom else 1
-	pp.insert(ignore_permissions=True)
+	pp.insert()
 	frappe.db.set_value("NPD Request", npd.name, "production_plan", pp.name)
-	frappe.db.commit()
 	return {"production_plan": pp.name, "needs_bom": needs_bom}
 
 
@@ -2178,18 +2204,22 @@ def create_plan_from_npd_mr(npd_request):
 def create_npd_request_from_quotation(quotation):
 	"""Start an NPD sample request from a Savinda Quotation (uses its linked Cost Sheet for the
 	FG items). Returns the new NPD Request name."""
-	q = frappe.db.get_value("Savinda Quotation", quotation,
-	    ["cost_sheet", "inquiry", "customer", "customer_name"], as_dict=True)
-	if not q:
-		frappe.throw("Quotation not found.")
+	frappe.has_permission("NPD Request", "create", throw=True)
+	q = frappe.get_doc("Savinda Quotation", quotation)
+	q.check_permission("read")
+	if q.docstatus == 2:
+		frappe.throw("Cannot create an NPD Request from a cancelled quotation.")
 	doc = frappe.new_doc("NPD Request")
 	if q.get("cost_sheet"):
 		_npd_from_cost_sheet(doc, q.cost_sheet)
+	elif q.get("inquiry"):
+		_npd_from_inquiry(doc, q.inquiry)
+	doc.inquiry = q.get("inquiry") or doc.get("inquiry")
 	if q.get("customer"):
 		doc.customer = q.customer
 	if q.get("customer_name"):
 		doc.customer_name = q.customer_name
 	doc.quote_no = quotation
 	doc.workflow_state = "Draft"
-	doc.insert(ignore_permissions=True)
+	doc.insert()
 	return {"npd_request": doc.name}
