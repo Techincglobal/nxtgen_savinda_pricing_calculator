@@ -46,6 +46,7 @@ frappe.ui.form.on("NPD Request", {
 			if (frm.doc[field]) frm.add_custom_button(__(label), () => frappe.set_route("Form", doctype, frm.doc[field]), __("View"));
 		}
 		if (frm.doc.docstatus === 1 && frm.doc.workflow_state === "Approved" && frm.doc.sample_bom && frm.doc.sample_fg && frappe.model.can_create("Work Order")) {
+			const add_work_order_button = () => {
 			frm.add_custom_button(__("Create Work Order"), () => {
 				const fields = [["fg_warehouse", "Finished Goods Warehouse", 1], ["source_warehouse", "Source Warehouse", 0], ["wip_warehouse", "Work In Progress Warehouse", 0]];
 				frappe.prompt(fields.map(([fieldname, label, reqd]) => ({fieldname, label: __(label), reqd, fieldtype: "Link", options: "Warehouse",
@@ -59,6 +60,18 @@ frappe.ui.form.on("NPD Request", {
 						}});
 				}, __("Sample Work Order"), __("Create"));
 			}, __("Create"));
+			};
+			frm.remove_custom_button(__("Create Work Order"), __("Create"));
+			const npd_name = frm.doc.name;
+			const linked_order = frm.doc.sample_work_order;
+			if (!linked_order) {
+				add_work_order_button();
+			} else {
+				frappe.db.get_value("Work Order", linked_order, "docstatus").then(r => {
+					if (frm.doc.name !== npd_name || frm.doc.sample_work_order !== linked_order || frm.doc.docstatus !== 1 || frm.doc.workflow_state !== "Approved") return;
+					if (r.message && [0, 2].includes(Number(r.message.docstatus))) add_work_order_button();
+				});
+			}
 		}
 
 		if (frm.doc.docstatus === 0) frm.dashboard.set_headline(__("Enter total materials for the entire Sample Qty. Approval creates the sample FG and submitted BOM. Then use Create Work Order to manufacture the sample."));

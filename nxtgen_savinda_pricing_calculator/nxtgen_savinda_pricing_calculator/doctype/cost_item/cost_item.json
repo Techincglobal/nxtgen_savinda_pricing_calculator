@@ -1,7 +1,7 @@
 {
  "actions": [],
  "autoname": "format:CI-{YY}-{MM}.{#####}",
- "creation": "2026-04-11 00:00:00.000000",
+ "creation": "2026-04-11 00:00:00",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -42,39 +42,39 @@
   "section_break_result",
   "unit_cost",
   "total_cost",
-  "dimensions",
+  "dimensions1",
   "bom_remark"
  ],
  "fields": [
   {
    "fieldname": "inquiry_component_key",
    "fieldtype": "Data",
+   "hidden": 1,
    "label": "Inquiry Component Reference",
-   "read_only": 1,
-   "hidden": 1
+   "read_only": 1
   },
   {
+   "depends_on": "eval:doc.inquiry_component_key",
+   "description": "Copied from this inquiry component; used when you manually add a calculation.",
    "fieldname": "inquiry_finishings",
    "fieldtype": "Table MultiSelect",
    "label": "Inquiry Component Finishings",
-   "options": "cost breakdown finishings",
-   "depends_on": "eval:doc.inquiry_component_key",
-   "description": "Copied from this inquiry component; used when you manually add a calculation."
+   "options": "cost breakdown finishings"
   },
   {
+   "bold": 1,
    "fieldname": "cost_item_name",
    "fieldtype": "Data",
-   "label": "Cost Item Name",
-   "reqd": 1,
    "in_list_view": 1,
-   "bold": 1
+   "label": "Cost Item Name",
+   "reqd": 1
   },
   {
    "fieldname": "inquiry",
    "fieldtype": "Link",
+   "in_list_view": 1,
    "label": "Inquiry",
-   "options": "Opportunity",
-   "in_list_view": 1
+   "options": "Opportunity"
   },
   {
    "fieldname": "column_break_1",
@@ -83,14 +83,14 @@
   {
    "fieldname": "subject",
    "fieldtype": "Data",
-   "label": "Subject",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "label": "Subject"
   },
   {
+   "description": "Customer's own code for this product. Shared by all FG variants built from this Cost Item; carried to the FG Item(s) for BOM creation.",
    "fieldname": "customer_ref",
    "fieldtype": "Data",
-   "label": "Customer Reference Code",
-   "description": "Customer's own code for this product. Shared by all FG variants built from this Cost Item; carried to the FG Item(s) for BOM creation."
+   "label": "Customer Reference Code"
   },
   {
    "fieldname": "section_break_details",
@@ -98,17 +98,17 @@
    "label": "Page Details"
   },
   {
+   "description": "e.g. Cover Page, Inner Page",
    "fieldname": "page_type",
    "fieldtype": "Data",
-   "label": "Page Type",
    "in_list_view": 1,
-   "description": "e.g. Cover Page, Inner Page"
+   "label": "Page Type"
   },
   {
    "fieldname": "colour",
    "fieldtype": "Int",
-   "label": "Colour",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "label": "Colour"
   },
   {
    "fieldname": "column_break_2",
@@ -130,39 +130,39 @@
    "label": "Cut Sheet Sizes (inches)"
   },
   {
+   "description": "Primary cut sheet length (inches)",
    "fieldname": "cut_sheet_l",
    "fieldtype": "Float",
-   "label": "Cut Sheet 1 — L",
-   "description": "Primary cut sheet length (inches)"
+   "label": "Cut Sheet 1 \u2014 L"
   },
   {
+   "description": "Primary cut sheet width (inches)",
    "fieldname": "cut_sheet_w",
    "fieldtype": "Float",
-   "label": "Cut Sheet 1 — W",
-   "description": "Primary cut sheet width (inches)"
+   "label": "Cut Sheet 1 \u2014 W"
   },
   {
    "fieldname": "column_break_cs2",
    "fieldtype": "Column Break"
   },
   {
+   "description": "Second cut sheet length (optional)",
    "fieldname": "cut_sheet_l_2",
    "fieldtype": "Float",
-   "label": "Cut Sheet 2 — L",
-   "description": "Second cut sheet length (optional)"
+   "label": "Cut Sheet 2 \u2014 L"
   },
   {
+   "description": "Second cut sheet width (optional)",
    "fieldname": "cut_sheet_w_2",
    "fieldtype": "Float",
-   "label": "Cut Sheet 2 — W",
-   "description": "Second cut sheet width (optional)"
+   "label": "Cut Sheet 2 \u2014 W"
   },
   {
+   "collapsible": 1,
+   "description": "Seeded from the inquiry breakdown; editable here. The final saved values flow forward to the Quotation and Sales Order \u2014 the inquiry is not re-read downstream.",
    "fieldname": "section_break_packing",
    "fieldtype": "Section Break",
-   "label": "Packing Info",
-   "collapsible": 1,
-   "description": "Seeded from the inquiry breakdown; editable here. The final saved values flow forward to the Quotation and Sales Order — the inquiry is not re-read downstream."
+   "label": "Packing Info"
   },
   {
    "fieldname": "packing_type",
@@ -202,40 +202,41 @@
    "label": "Calculation"
   },
   {
+   "description": "Total quantity for this component",
    "fieldname": "item_qty",
    "fieldtype": "Float",
-   "label": "Item Qty",
-   "description": "Total quantity for this component"
+   "label": "Item Qty"
   },
   {
+   "description": "Breakdown row description (e.g. Black Cover Diary)",
    "fieldname": "breakdown",
    "fieldtype": "Data",
-   "label": "Breakdown Description",
-   "description": "Breakdown row description (e.g. Black Cover Diary)"
+   "label": "Breakdown Description"
   },
   {
    "fieldname": "column_break_3",
    "fieldtype": "Column Break"
   },
   {
+   "description": "JSON array of individual breakdown quantities when multiple breakdowns are combined into one calculation",
    "fieldname": "breakdown_qtys_json",
    "fieldtype": "Small Text",
-   "label": "Breakdown Qtys (JSON)",
    "hidden": 1,
-   "description": "JSON array of individual breakdown quantities when multiple breakdowns are combined into one calculation"
+   "label": "Breakdown Qtys (JSON)"
   },
   {
+   "default": "0",
+   "description": "Ticked = cost item was created per breakdown row. Unticked = grouped per page.",
    "fieldname": "is_selected",
    "fieldtype": "Check",
-   "label": "Is Selected (Per Breakdown)",
-   "description": "Ticked = cost item was created per breakdown row. Unticked = grouped per page."
+   "label": "Is Selected (Per Breakdown)"
   },
   {
+   "description": "All Calculation Breakdowns linked to this Cost Item. unit_cost = sum of all breakdown unit_costs.",
    "fieldname": "calculations",
    "fieldtype": "Table",
    "label": "Calculation Breakdowns",
-   "options": "Cost Item Calculation",
-   "description": "All Calculation Breakdowns linked to this Cost Item. unit_cost = sum of all breakdown unit_costs."
+   "options": "Cost Item Calculation"
   },
   {
    "fieldname": "section_break_result",
@@ -243,19 +244,19 @@
    "label": "Calculation Result"
   },
   {
+   "description": "Fetched from the linked Calculation Breakdown",
+   "fetch_from": "calculation_breakdown.unit_cost",
    "fieldname": "unit_cost",
    "fieldtype": "Currency",
    "label": "Unit Cost (LKR)",
-   "read_only": 1,
-   "fetch_from": "calculation_breakdown.unit_cost",
-   "description": "Fetched from the linked Calculation Breakdown"
+   "read_only": 1
   },
   {
+   "description": "unit_cost \u00d7 item_qty",
    "fieldname": "total_cost",
    "fieldtype": "Currency",
    "label": "Total Cost (LKR)",
-   "read_only": 1,
-   "description": "unit_cost \u00d7 item_qty"
+   "read_only": 1
   },
   {
    "description": "Product dimensions carried over from the Inquiry.",
@@ -268,14 +269,20 @@
    "fieldname": "bom_remark",
    "fieldtype": "Small Text",
    "label": "BOM Remark"
+  },
+  {
+   "description": "Product dimensions carried over from the Inquiry.",
+   "fieldname": "dimensions1",
+   "fieldtype": "Data",
+   "label": "Dimensions (L*W*H)"
   }
  ],
  "links": [],
- "modified": "2026-04-11 00:00:00.000000",
+ "modified": "2026-12-01 17:07:58.251630",
  "modified_by": "Administrator",
  "module": "Nxtgen Savinda Pricing Calculator",
  "name": "cost Item",
- "naming_rule": "Expression",
+ "naming_rule": "Expression (old style)",
  "owner": "Administrator",
  "permissions": [
   {
@@ -291,13 +298,17 @@
    "write": 1
   },
   {
-   "read": 1,
-   "write": 1,
    "create": 1,
-   "role": "Sales User"
+   "read": 1,
+   "role": "Sales User",
+   "write": 1
   }
  ],
+ "row_format": "Dynamic",
+ "search_fields": "cost_item_name",
  "sort_field": "modified",
  "sort_order": "DESC",
+ "states": [],
+ "title_field": "cost_item_name",
  "track_changes": 1
 }

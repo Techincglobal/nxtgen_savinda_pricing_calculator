@@ -23,8 +23,10 @@ class CostSheet(Document):
 			self._copy_inquiry_child_tables()
 
 	def validate(self):
-		from nxtgen_savinda_pricing_calculator.api.costing_bundle import validate_bundle
+		from nxtgen_savinda_pricing_calculator.api.costing_bundle import validate_bundle, bundle_totals
 		validate_bundle(self)
+		for field, value in bundle_totals(self).items():
+			self.set(field, value)
 		self._fill_row_dimensions()
 		self._calc_pricing_list_amounts()
 		self._sync_bom_remarks()

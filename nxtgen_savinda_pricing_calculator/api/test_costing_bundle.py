@@ -46,6 +46,24 @@ class TestCostingBundle(unittest.TestCase):
 		self.assertEqual(result["rate"], 32)
 		self.assertEqual(result["profit_margin"], 12)
 
+	def test_preview_totals_include_assembly_once_and_recalculate_ratios(self):
+		cs = self.sheet()
+		with patch.object(bundle, "validate_bundle"), patch.object(offset_calculator, "calculate_qty_break",
+			return_value={"unit_cost": 10, "sell_unit": 15, "profit_margin": 20}) as calc:
+			first = bundle.bundle_totals(cs)
+			self.assertEqual(list(first.values()), [33, 50, 3300, 5000])
+			cs.custom_bundle_components[1].qty_per_bundle = 3
+			second = bundle.bundle_totals(cs)
+			self.assertEqual(list(second.values()), [43, 65, 4300, 6500])
+			self.assertEqual(calc.call_args.args, ("CB-TRAY", 300))
+
+	def test_incomplete_bundle_has_no_misleading_totals(self):
+		cs = self.sheet()
+		cs.custom_bundle_components[0].calculation_breakdown = None
+		with patch.object(bundle, "price_bundle") as calculate:
+			self.assertTrue(all(value is None for value in bundle.bundle_totals(cs).values()))
+			calculate.assert_not_called()
+
 	def test_bundle_finishings_are_distinct_in_component_order(self):
 		from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.utils import jinja
 		with patch.object(jinja, "get_cb_finishings", side_effect=[["DIE CUTTING", "Gloss"], [" die cutting ", "Lamination", "Gloss"]]):

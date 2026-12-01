@@ -34,8 +34,16 @@ frappe.call({
 });
 
 frappe.ui.form.on("Cost Sheet", {
+	custom_quote_as_bundle: _cs_refresh_bundle_totals,
+	custom_bundle_qty: _cs_refresh_bundle_totals,
+	custom_bundle_assembly_cost: _cs_refresh_bundle_totals,
+	custom_bundle_assembly_price: _cs_refresh_bundle_totals,
+	custom_bundle_name: _cs_refresh_bundle_totals,
+	custom_bundle_uom: _cs_refresh_bundle_totals,
+
 
 	refresh: function (frm) {
+		_cs_refresh_bundle_totals(frm);
 		if (frm.doc.custom_quote_as_bundle && !frm.is_new() && frm.doc.docstatus !== 2) {
 			if (frm.doc.docstatus === 0) {
 				frm.add_custom_button(__("Load Bundle Components"), function () {
@@ -45,6 +53,7 @@ frappe.ui.form.on("Cost Sheet", {
 								frm.clear_table("custom_bundle_components");
 								(r.message || []).forEach(function (row) {frm.add_child("custom_bundle_components", row);});
 								frm.refresh_field("custom_bundle_components");
+								_cs_refresh_bundle_totals(frm);
 							}});
 					});
 				}, __("Bundle"));
@@ -1447,7 +1456,7 @@ function _cs_inquiry_combined_costing(frm) {
 						data: data.components.map(function (p) {return {source_key: p.key, component: p.name, qty: p.qty, finishing: p.finishings.join(", ")};}),
 						fields: [
 							{fieldname: "source_key", fieldtype: "Data", hidden: 1},
-							{fieldname: "component", fieldtype: "Data", label: __("Component"), in_list_view: 1, read_only: 1, columns: 3},
+							{fieldname: "component", fieldtype: "Data", label: __("Component"), in_list_view: 1, reqd: 1, columns: 3},
 							{fieldname: "qty", fieldtype: "Float", label: __("Component Qty"), in_list_view: 1, read_only: 1, columns: 2},
 							{fieldname: "finishing", fieldtype: "Data", label: __("Selected Finishings"), in_list_view: 1, read_only: 1, columns: 5},
 						]},
@@ -1457,6 +1466,7 @@ function _cs_inquiry_combined_costing(frm) {
 					frappe.call({method: api + "create", args: {
 						cost_sheet: frm.doc.name, source: choice.source,
 						component_keys: JSON.stringify((values.components || []).map(function (p) {return p.source_key;})),
+						component_names: JSON.stringify(Object.fromEntries((values.components || []).map(function (p) {return [p.source_key, p.component];}))),
 					}, freeze: true, freeze_message: __("Creating combined costing…"),
 					callback: function (result) {
 						if (!result.message) return;
@@ -2011,3 +2021,29 @@ function _cs_create_npd_sample(frm) {
 		__("Create NPD Sample"), __("Create")
 	);
 }
+
+
+function _cs_refresh_bundle_totals(frm) {
+	const fields = ["custom_bundle_unit_cost", "custom_bundle_unit_selling_price", "custom_bundle_cost_amount", "custom_bundle_selling_amount"];
+	const token = frm._bundle_preview_token = (frm._bundle_preview_token || 0) + 1;
+	// Invalidate the old totals while recalculating; do not dirty a submitted sheet.
+	fields.forEach(field => { frm.doc[field] = null; frm.refresh_field(field); });
+	if (frm.is_new() || !frm.doc.custom_quote_as_bundle || !frm.doc.custom_bundle_name || !frm.doc.custom_bundle_uom) return;
+	const values = {};
+	["custom_quote_as_bundle", "custom_bundle_name", "custom_bundle_qty", "custom_bundle_uom", "custom_bundle_assembly_cost", "custom_bundle_assembly_price", "custom_bundle_components"].forEach(field => { values[field] = frm.doc[field]; });
+	frappe.call({
+		method: "nxtgen_savinda_pricing_calculator.api.costing_bundle.preview_bundle_totals",
+		args: {cost_sheet: frm.doc.name, values: JSON.stringify(values)},
+		callback: r => {
+			if (token !== frm._bundle_preview_token) return;
+			fields.forEach(field => { frm.doc[field] = (r.message || {})[field]; frm.refresh_field(field); });
+		},
+	});
+}
+
+frappe.ui.form.on("Costing Bundle Component", {
+	qty_per_bundle: _cs_refresh_bundle_totals,
+	calculation_breakdown: _cs_refresh_bundle_totals,
+	cost_item: _cs_refresh_bundle_totals,
+	custom_bundle_components_remove: _cs_refresh_bundle_totals,
+});

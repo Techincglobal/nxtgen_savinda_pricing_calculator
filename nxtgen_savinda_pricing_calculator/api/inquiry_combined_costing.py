@@ -31,7 +31,8 @@ def inquiry_components(opp, source):
 			if finishing.get("page_row_name") in keys and cint(finishing.get("checked")) and name and name not in seen:
 				selected.append(name)
 				seen.add(name)
-		name = (row.get("page_type") if book else row.get("type")) or f"Component {row.idx}"
+		name = (row.get("description") or row.get("page_type" if book else "type") or "").strip()
+		name = name or f"Component {row.idx}"
 		pages = _positive(row.get("no_of_pages"), f"{name}: Number of pages") if book else 0
 		qty = _positive(book_qty * pages if book else row.get("quantity"), f"{name}: Component quantity")
 		parts.append({
@@ -60,7 +61,7 @@ def preview(cost_sheet, source="Gift Box"):
 
 
 @frappe.whitelist()
-def create(cost_sheet, source, component_keys):
+def create(cost_sheet, source, component_keys, component_names=None):
 	"""Populate pricing items only; users create calculations through the normal dialog."""
 	cs = frappe.get_doc("Cost Sheet", cost_sheet, for_update=True)
 	cs.check_permission("write")
@@ -77,6 +78,14 @@ def create(cost_sheet, source, component_keys):
 		frappe.throw("Select at least one component.")
 	if len(set(keys)) != len(keys) or any(k not in parts for k in keys):
 		frappe.throw("Invalid or duplicate component selection. Reload the preview.")
+	# Names may be edited, but quantities and finishings always come from the Inquiry.
+	names = frappe.parse_json(component_names) if component_names is not None else {}
+	if not isinstance(names, dict) or any(key not in keys for key in names):
+		frappe.throw(frappe._("Invalid component names. Reload the preview."))
+	for key, name in names.items():
+		if not isinstance(name, str) or not name.strip():
+			frappe.throw(frappe._("Enter a component name for each selected row."))
+		parts[key]["name"] = name.strip()
 	created = []
 	for key in keys:
 		part = parts[key]

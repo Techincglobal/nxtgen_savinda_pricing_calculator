@@ -29,6 +29,11 @@ def setup_bundle_fields():
 			{"fieldname": "custom_bundle_fg", "label": "Assembled Bundle FG", "fieldtype": "Link", "options": "Item", "insert_after": "custom_bundle_assembly_price", "depends_on": visible, "allow_on_submit": 1, "read_only": 1},
 			{"fieldname": "custom_bundle_components", "label": "Bundle Components", "fieldtype": "Table", "options": "Costing Bundle Component", "insert_after": "custom_bundle_fg", "depends_on": visible, "allow_on_submit": 1,
 			 "description": "One bundle per Cost Sheet. Keep each component calculation separate; Qty per Bundle is the assembly ratio. After submission, only Component FG links can change."},
+			{'fieldname': 'custom_bundle_totals_section', 'label': 'Bundle Totals (Base Currency)', 'fieldtype': 'Section Break', 'insert_after': 'custom_bundle_components', 'depends_on': 'eval:doc.custom_quote_as_bundle', 'read_only': 1, 'allow_on_submit': 1},
+			{'fieldname': 'custom_bundle_unit_cost', 'label': 'Bundle Unit Cost', 'fieldtype': 'Currency', 'insert_after': 'custom_bundle_totals_section', 'depends_on': 'eval:doc.custom_quote_as_bundle', 'read_only': 1, 'allow_on_submit': 1},
+			{'fieldname': 'custom_bundle_unit_selling_price', 'label': 'Bundle Unit Selling Price', 'fieldtype': 'Currency', 'insert_after': 'custom_bundle_unit_cost', 'depends_on': 'eval:doc.custom_quote_as_bundle', 'read_only': 1, 'allow_on_submit': 1},
+			{'fieldname': 'custom_bundle_cost_amount', 'label': 'Bundle Cost Amount', 'fieldtype': 'Currency', 'insert_after': 'custom_bundle_unit_selling_price', 'depends_on': 'eval:doc.custom_quote_as_bundle', 'read_only': 1, 'allow_on_submit': 1},
+			{'fieldname': 'custom_bundle_selling_amount', 'label': 'Bundle Selling Amount', 'fieldtype': 'Currency', 'insert_after': 'custom_bundle_cost_amount', 'depends_on': 'eval:doc.custom_quote_as_bundle', 'read_only': 1, 'allow_on_submit': 1},
 		],
 		"Savinda Quotation Item": [{"fieldname": "custom_costing_bundle", "label": "Bundle Cost Sheet", "fieldtype": "Link", "options": "Cost Sheet", "insert_after": "cost_item", "read_only": 1}],
 		"Item": [{"fieldname": "custom_costing_bundle", "label": "Bundle Cost Sheet", "fieldtype": "Link", "options": "Cost Sheet", "insert_after": "custom_cost_item", "read_only": 1}],
@@ -316,3 +321,37 @@ def validate_assembly_bom(cs, bom_name):
 	for row in cs.custom_bundle_components:
 		if abs(actual.get(row.fg_item, 0) - flt(row.qty_per_bundle)) > 0.000001:
 			frappe.throw(f"Assembly BOM quantity for {row.fg_item} must match Qty per Bundle ({row.qty_per_bundle}) on {cs.name}.")
+
+
+BUNDLE_TOTAL_FIELDS = (
+	"custom_bundle_unit_cost", "custom_bundle_unit_selling_price",
+	"custom_bundle_cost_amount", "custom_bundle_selling_amount",
+)
+
+
+def bundle_totals(cs):
+	"""Same quantity-sensitive pricing as quotation creation, including assembly once."""
+	rows = cs.get("custom_bundle_components") or []
+	if not cs.get("custom_quote_as_bundle") or not rows or not flt(cs.get("custom_bundle_qty")) or any(
+		not r.get("calculation_breakdown") or not flt(r.get("qty_per_bundle")) for r in rows
+	):
+		return dict.fromkeys(BUNDLE_TOTAL_FIELDS, None)
+	result = price_bundle(cs, cs.custom_bundle_qty)
+	return dict(zip(BUNDLE_TOTAL_FIELDS, (
+		result["unit_cost"], result["rate"],
+		round(result["unit_cost"] * result["qty"], 2), round(result["rate"] * result["qty"], 2),
+	)))
+
+
+@frappe.whitelist()
+def preview_bundle_totals(cost_sheet, values):
+	cs = frappe.get_doc("Cost Sheet", cost_sheet)
+	cs.check_permission("read")
+	values = frappe.parse_json(values)
+	# Preview only: never save browser values or modify the submitted definition.
+	for field in ("custom_quote_as_bundle", "custom_bundle_name", "custom_bundle_qty",
+		"custom_bundle_uom", "custom_bundle_assembly_cost", "custom_bundle_assembly_price",
+		"custom_bundle_components"):
+		if field in values:
+			cs.set(field, values[field])
+	return bundle_totals(cs)

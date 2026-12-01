@@ -44,6 +44,13 @@ class TestInquiryCombinedCosting(unittest.TestCase):
 		self.assertEqual(part["finishings"], ["GLOSS"])
 		self.assertEqual(part["dimensions"], "15x20")
 
+	def test_description_is_used_before_legacy_type(self):
+		opp = self.opportunity()
+		opp.custom_gift_box_types[0].description = " Calendar stand "
+		part = api.inquiry_components(opp, "Gift Box")[0]
+		self.assertEqual(part["name"], "Calendar stand")
+		self.assertEqual(part["finishings"], ["FOIL"])
+
 	def test_finishing_join_supports_saved_row_name_without_row_key(self):
 		opp = self.opportunity()
 		opp.custom_gift_box_finishings = [frappe._dict(page_row_name="ROW-1", finishing="FOIL", checked=1)]
@@ -89,7 +96,11 @@ class TestInquiryCombinedCosting(unittest.TestCase):
 		with patch.object(frappe, "get_doc", side_effect=get_doc), patch.object(frappe, "db", Mock()) as db, patch.object(
 			frappe, "has_permission", return_value=True):
 			db.exists.return_value = True
-			result = api.create("CS-1", "Gift Box", '["ROW-1", "ROW-2", "ROW-3"]')
+			result = api.create("CS-1", "Gift Box", '["ROW-1", "ROW-2", "ROW-3"]',
+				component_names='{"ROW-1": " Edited lid "}')
+		self.assertEqual(inserted[0]["cost_item_name"], "Gift Box - Edited lid")
+		self.assertEqual(inserted[0]["page_type"], "Edited lid")
+		self.assertEqual(inserted[0]["item_qty"], 1200)
 		self.assertEqual(len(result["created"]), 3)
 		self.assertEqual([d["doctype"] for d in inserted], ["cost Item"] * 3)
 		self.assertEqual([d["inquiry_finishings"] for d in inserted], [

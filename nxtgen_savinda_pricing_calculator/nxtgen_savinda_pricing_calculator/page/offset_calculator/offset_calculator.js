@@ -1138,6 +1138,7 @@ function oc_mount_app(el) {
 					return;
 				}
 				self.saveLoading = true;
+				self._switcherRequest = (self._switcherRequest || 0) + 1;
 				frappe.call({
 					method: API.save,
 					args: {
@@ -1153,16 +1154,14 @@ function oc_mount_app(el) {
 						})
 					},
 					callback: function (r) {
-						self.saveLoading = false;
 						if (r.message && r.message.doc_name) {
 							self.savedDocName = r.message.doc_name;
 							// Persisted to DB now — drop the local draft so it can't shadow the saved copy
 							self.clearDraft();
-							self.loadSwitcher();
 							frappe.show_alert({ message: 'Saved: ' + self.savedDocName, indicator: 'green' });
 							// Notify parent Cost Item to sync unit_cost from this CB
 							self.notifyCostItemRefresh(self.savedDocName);
-						}
+						} else { self.saveLoading = false; }
 					},
 					error: function () { self.saveLoading = false; },
 				});
@@ -1203,12 +1202,14 @@ function oc_mount_app(el) {
 			// ── Calculation switcher: qty breaks + finishing variants of the current item ──
 			loadSwitcher() {
 				var self = this;
-				if (!self.savedDocName) { return; }
+				if (!self.savedDocName || self.saveLoading) { return; }
+				var request = self._switcherRequest = (self._switcherRequest || 0) + 1;
 				self.switcherLoading = true;
 				frappe.call({
 					method: API.getSwitcher,
 					args: { cost_sheet: self.costSheetRef || '', calculation_breakdown: self.savedDocName },
 					callback: function (r) {
+						if (request !== self._switcherRequest) return;
 						self.switcherLoading = false;
 						var m = r.message || {};
 						self.switcher = {
@@ -1218,7 +1219,7 @@ function oc_mount_app(el) {
 							cost_item: m.cost_item || '',
 						};
 					},
-					error: function () { self.switcherLoading = false; },
+					error: function () { if (request === self._switcherRequest) self.switcherLoading = false; },
 				});
 			},
 			hasSwitcher() {
@@ -1324,17 +1325,24 @@ function oc_mount_app(el) {
 
 			// After saving CB, call our whitelisted API to sync unit_cost on linked Cost Items
 			notifyCostItemRefresh(cbName) {
+				var self = this;
 				if (!cbName) return;
 				frappe.call({
 					method: 'nxtgen_savinda_pricing_calculator.api.offset_calculator.sync_cost_item_unit_cost',
 					args: { calculation_breakdown: cbName },
 					callback: function (r) {
+						self.saveLoading = false;
+						self.loadSwitcher();
 						if (r.message && r.message.updated) {
 							frappe.show_alert({
 								message: 'Unit cost synced for ' + r.message.updated + ' item(s)',
 								indicator: 'green',
 							});
 						}
+					},
+					error: function () {
+						self.saveLoading = false;
+						frappe.msgprint(__("Calculation saved, but Cost Sheet prices could not be synced. Please retry saving."));
 					},
 				});
 			},
