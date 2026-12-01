@@ -709,6 +709,10 @@ def _retire_sales_order_npd_workflow():
 def _custom_field_definitions():
 	"""Schema owned by this app; shared by installation, upgrades and verification."""
 	return {
+		"Work Order": [
+			{"fieldname": "custom_is_npd", "label": "Is NPD Work Order", "fieldtype": "Check", "default": "0", "insert_after": "production_item", "read_only": 1, "no_copy": 1, "in_standard_filter": 1},
+			{"fieldname": "custom_npd_request", "label": "NPD Request", "fieldtype": "Link", "options": "NPD Request", "insert_after": "custom_is_npd", "read_only": 1, "no_copy": 1, "depends_on": "eval:doc.custom_is_npd", "in_standard_filter": 1},
+		],
 			# Traceability for the qty-tier Pricing Rules auto-generated on FG creation, so they
 			# can be found / refreshed / cleaned up without touching hand-made rules.
 			"Pricing Rule": [

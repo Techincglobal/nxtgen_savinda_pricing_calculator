@@ -218,6 +218,8 @@ class TestSampleManufacturing(unittest.TestCase):
 		make.assert_called_once_with('BOM-SAMPLE','SAMPLE-FG',qty=20,company='Company',use_multi_level_bom=False)
 		order.insert.assert_called_once_with(); order.submit.assert_not_called()
 		self.assertEqual(order.fg_warehouse,'FG-WH')
+		self.assertEqual(order.custom_is_npd,1)
+		self.assertEqual(order.custom_npd_request,'NPD-TEST')
 		self.assertEqual(result['work_order'],'WO-SAMPLE')
 		self.doc.db_set.assert_called_once_with('sample_work_order','WO-SAMPLE')
 
@@ -231,6 +233,8 @@ class TestSampleManufacturing(unittest.TestCase):
 		self.doc.docstatus=1; self.doc.workflow_state='Approved'; self.doc.sample_work_order='WO-SAMPLE'
 		self.doc.check_permission=Mock(); self.doc.reload=Mock()
 		order=Mock();order.name='WO-SAMPLE';order.docstatus=0
+		self.doc.sample_fg='SAMPLE-FG';order.production_item='SAMPLE-FG';order.company='Company';order.get.return_value=None
 		with patch.object(frappe,'has_permission'), patch.object(frappe,'get_doc',return_value=order):
 			self.assertEqual(NPDRequest.create_work_order(self.doc,'FG-WH'),{'work_order':'WO-SAMPLE','existing':True})
 		order.insert.assert_not_called()
+		order.db_set.assert_called_once_with({"custom_is_npd":1,"custom_npd_request":"NPD-TEST"})

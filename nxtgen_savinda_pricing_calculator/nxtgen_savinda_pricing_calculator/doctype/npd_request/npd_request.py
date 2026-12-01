@@ -72,6 +72,13 @@ class NPDRequest(Document):
 			order = frappe.get_doc("Work Order", self.sample_work_order)
 			order.check_permission("read")
 			if order.docstatus != 2:
+				if order.production_item != self.sample_fg or order.company != self.company:
+					frappe.throw(_("The linked Work Order does not match this NPD sample and company."))
+				if order.get("custom_npd_request") not in (None, "", self.name):
+					frappe.throw(_("This Work Order is already linked to another NPD Request."))
+				# Repair provenance on orders created before these fields existed;
+				# the authoritative NPD link above is locked and permission checked.
+				order.db_set({"custom_is_npd": 1, "custom_npd_request": self.name})
 				return {"work_order": order.name, "existing": True}
 		from .sample_manufacturing import batch_signature
 		from nxtgen_savinda_pricing_calculator.api.production_plan import _npd_sample_fg_items
@@ -85,6 +92,8 @@ class NPDRequest(Document):
 			if warehouse and not frappe.db.exists("Warehouse", {"name": warehouse, "company": self.company, "is_group": 0, "disabled": 0}):
 				frappe.throw(_("Warehouse {0} must be enabled, non-group and belong to the NPD Company.").format(warehouse))
 		order = make_work_order(self.sample_bom, self.sample_fg, qty=flt(self.sample_qty), company=self.company, use_multi_level_bom=False)
+		order.custom_is_npd = 1
+		order.custom_npd_request = self.name
 		order.fg_warehouse = fg_warehouse
 		if source_warehouse:
 			order.source_warehouse = source_warehouse
