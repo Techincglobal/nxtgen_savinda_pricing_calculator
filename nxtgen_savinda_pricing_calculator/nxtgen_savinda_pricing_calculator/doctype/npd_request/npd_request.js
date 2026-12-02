@@ -78,9 +78,13 @@ frappe.ui.form.on("NPD Request", {
 
 		// ── Print / PDF (format by pricing type) ──
 		frm.add_custom_button(__("Download PDF"), function () {
+			const format = {
+				Offset: "Offset NPD Sample Ticket",
+				Flexo: "Flexo NPD Sample Ticket",
+			}[frm.doc.pricing_type] || "NPD Job Ticket";
 			var url = "/api/method/frappe.utils.print_format.download_pdf?doctype=NPD+Request&name="
 				+ encodeURIComponent(frm.doc.name)
-				+ "&format=NPD+Job+Ticket&no_letterhead=1";
+				+ "&format=" + encodeURIComponent(format) + "&no_letterhead=1";
 			window.open(frappe.urllib.get_full_url(url));
 		}, __("Actions"));
 	},

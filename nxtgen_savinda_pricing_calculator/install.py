@@ -168,7 +168,7 @@ def _migrate_flexo_planning_rows():
 CODE_PRINT_FORMATS = (
 	"offset_job_ticket", "flexo_job_ticket", "offset_npd_job_ticket", "flexo_npd_job_ticket",
 	"savinda_quotation", "product_costing_summary",
-	"aod",
+	"aod", "offset_npd_sample_ticket", "flexo_npd_sample_ticket",
 )
 
 

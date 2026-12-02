@@ -877,3 +877,14 @@ def get_aod_data(delivery_note):
 		"address_lines": address_lines,
 		"total_qty": total_qty,
 	}
+
+
+def get_npd_ticket_barcode(value):
+	"""Embedded Code128; custom NPD prints need no external image service."""
+	import base64
+	from io import BytesIO
+	from barcode import Code128
+	from barcode.writer import SVGWriter
+	buffer = BytesIO()
+	Code128(str(value), writer=SVGWriter()).write(buffer, options={"write_text": False, "module_height": 10})
+	return "data:image/svg+xml;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
