@@ -197,6 +197,10 @@ def create_qty_pricing_rules(fg_item, tiers, customer=None, currency=None,
 		frappe.throw("FG item not found: %s" % fg_item)
 	from nxtgen_savinda_pricing_calculator.api.fg_approval import require_pricing_reviewer
 	require_pricing_reviewer(fg_item)
+	from nxtgen_savinda_pricing_calculator.api.fg_approval import bundle_component_source
+	item = frappe.db.get_value("Item", fg_item, ["custom_cost_item", "custom_costing_bundle", "is_sales_item"], as_dict=True)
+	if item and not item.custom_costing_bundle and not item.is_sales_item and bundle_component_source(item.custom_cost_item):
+		frappe.throw(frappe._("Create selling pricing rules for the assembled bundle FG, not its manufacturing components."))
 	if currency and not frappe.db.exists("Currency", currency):
 		frappe.throw("Select a valid Pricing Rule Currency.")
 	if not isinstance(tiers, list) or not tiers:

@@ -386,7 +386,7 @@ def create_fg_item(item_name, description, item_group, department, stock_uom="No
 	from nxtgen_savinda_pricing_calculator.api.fg_approval import insert_pending_fg
 	pl_name = insert_pending_fg(doc, cost_item, customer_ref, pl_overrides)
 
-	return {"item_code": doc.name, "item_name": doc.item_name, "product_library": pl_name, "approval_status": "Pending Validation"}
+	return {"item_code": doc.name, "item_name": doc.item_name, "product_library": pl_name, "approval_status": "Pending Validation" if doc.get("custom_fg_approval_required") else "Not Required"}
 
 
 def _variant_abbr(value):

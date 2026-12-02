@@ -73,7 +73,51 @@ def setup_fg_approval():
 		ensure_review_permissions(settings)
 
 
+def bundle_component_source(cost_item):
+	"""Resolve from persisted bundle membership, never a client-supplied bypass flag."""
+	if not cost_item:
+		return None
+	parents = frappe.get_all("Costing Bundle Component", filters={
+		"cost_item": cost_item, "parenttype": "Cost Sheet",
+		"parentfield": "custom_bundle_components"}, pluck="parent")
+	if not parents:
+		return None
+	return frappe.db.get_value("Cost Sheet", {
+		"name": ["in", parents], "docstatus": 1, "custom_quote_as_bundle": 1}, "name")
+
+
+def _insert_bundle_component(item, cost_item, customer_ref, overrides, source):
+	from frappe.model.workflow import get_workflow_name
+	from nxtgen_savinda_pricing_calculator.api.manufacturing import _upsert_product_library
+	frappe.get_doc("Cost Sheet", source).check_permission("write")
+	frappe.has_permission("Item", "create", throw=True)
+	values = {"disabled": 0}
+	workflow = get_workflow_name("Item")
+	if workflow:
+		wf = frappe.get_cached_doc("Workflow", workflow)
+		states = [r for r in wf.states if r.update_field == "disabled"
+			and str(r.update_value) == "0" and str(r.doc_status) == "0"]
+		if len(states) != 1:
+			frappe.throw(frappe._("Item workflow must have one enabled state for automatic bundle component activation."))
+		values[wf.workflow_state_field] = states[0].state
+	item.custom_fg_approval_required = 0
+	item.disabled = 0
+	item.is_sales_item = 0
+	item.insert()
+	pl_name = _upsert_product_library(item.name, cost_item, customer_ref, overrides, require_approval=False)
+	if not pl_name:
+		frappe.throw(frappe._("Product Library creation failed. The component FG was not created."))
+	# Explicit business-authorized exemption for newly created bundle components only.
+	# Normal Items and assembled bundle FGs retain the existing workflow.
+	item.db_set(values)
+	item.add_comment("Info", frappe._("Automatically enabled as a manufacturing component of bundle Cost Sheet {0}. Selling pricing belongs to the assembled FG.").format(source))
+	return pl_name
+
+
 def insert_pending_fg(item, cost_item, customer_ref, overrides):
+	source = bundle_component_source(cost_item) if not item.get("custom_costing_bundle") else None
+	if source:
+		return _insert_bundle_component(item, cost_item, customer_ref, overrides, source)
 	from nxtgen_savinda_pricing_calculator.api.manufacturing import _upsert_product_library
 	item.disabled = 1
 	item.custom_fg_approval_required = 1
