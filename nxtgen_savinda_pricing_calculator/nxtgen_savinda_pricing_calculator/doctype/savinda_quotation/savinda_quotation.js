@@ -1369,13 +1369,28 @@ function _amend_cost_sheet_and_reload(frm, withConfirm) {
 
 
 function _recalculate_quotation_margin(frm) {
+	const source = frm.doc.cost_sheet || "";
+	if (source && frm._margin_cost_sheet !== source) {
+		if (frm._margin_fetching === source) return;
+		frm._margin_fetching = source;
+		return frappe.db.get_value("Cost Sheet", source, "pricing_type").then(r => {
+			if (frm._margin_fetching === source) frm._margin_fetching = null;
+			if (frm.doc.cost_sheet !== source) return;
+			frm._margin_cost_sheet = source;
+			frm._margin_pricing_type = (r.message || {}).pricing_type;
+			return _recalculate_quotation_margin(frm);
+		}).catch(() => { frm._margin_fetching = null; });
+	}
+	const isFlexo = source && frm._margin_pricing_type === "Flexo";
+
 	const rate = flt_v(frm.doc.conversion_rate) || 1;
 	const margins = (frm.doc.items || []).filter(row =>
 		["item_name", "cost_item", "finish_good", "custom_costing_bundle", "unit_cost", "selling_price"].some(key => row[key])
 	).map(row => {
 		const cost = flt_v(row.unit_cost), selling = row.base_selling_price != null
 			? flt_v(row.base_selling_price) : flt_v(row.selling_price) * rate;
-		return selling > 0 ? (selling - cost) / selling * 100 : (cost > 0 ? -100 : 0);
+		const denominator = isFlexo ? selling : cost;
+		return denominator > 0 ? (selling - cost) / denominator * 100 : (cost > 0 ? -100 : 0);
 	});
 	const margin = margins.length ? Number(Math.min(...margins).toFixed(9)) : 0;
 	if (flt_v(frm.doc.profit_margin) !== margin) return frm.set_value("profit_margin", margin);

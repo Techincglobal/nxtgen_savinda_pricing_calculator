@@ -219,9 +219,10 @@ class SavindaQuotation(Document):
 			it.price_per_1000 = flt(it.selling_price * 1000, 4)
 
 	def _apply_lowest_profit_margin(self):
-		"""Lowest actual selling margin of the current quotation rows, in base currency."""
+		"""Lowest percentage: Offset cost markup, Flexo selling margin, in base currency."""
 		if not self.meta.has_field("profit_margin"):
 			return
+		is_flexo = bool(self.cost_sheet and frappe.db.get_value("Cost Sheet", self.cost_sheet, "pricing_type") == "Flexo")
 		margins = []
 		for row in self.items or []:
 			# Ignore an empty newly-added row, but never ignore a priced item at zero.
@@ -232,7 +233,8 @@ class SavindaQuotation(Document):
 				else flt(row.get("selling_price")) * (flt(self.conversion_rate) or 1))
 			# A zero/negative selling price has no finite selling margin. Use -100
 			# for positive cost so the approval gate cannot treat it as profitable.
-			margins.append((selling - cost) / selling * 100 if selling > 0 else (-100 if cost > 0 else 0))
+			denominator = selling if is_flexo else cost
+			margins.append((selling - cost) / denominator * 100 if denominator > 0 else (-100 if cost > 0 else 0))
 		self.profit_margin = flt(min(margins), 9) if margins else 0
 
 	def _fetch_creation_exchange_rate(self):
