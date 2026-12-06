@@ -26,6 +26,7 @@
   "sample_fg",
   "sample_bom",
   "sample_work_order",
+  "production_status",
   "sample_batch_signature",
   "section_sources",
   "inquiry",
@@ -850,6 +851,13 @@
    "label": "Handover Remarks",
    "fieldtype": "Small Text",
    "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "production_status",
+   "label": "Sample Production Status",
+   "fieldtype": "Data",
    "read_only": 1,
    "no_copy": 1
   }

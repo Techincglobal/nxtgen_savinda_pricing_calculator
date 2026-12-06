@@ -93,10 +93,11 @@ doc_events = {
 		],
 		"on_update": "nxtgen_savinda_pricing_calculator.api.production_plan.on_production_plan_update",
 	},
+	"Work Order": {"on_change": "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.production_status.update_from_work_order"},
 	"Stock Entry": {
 		"before_submit": "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.gmg.stock_event",
-		"on_submit": "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.gmg.stock_event",
-		"on_cancel": "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.gmg.stock_event",
+		"on_submit": ["nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.gmg.stock_event", "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.production_status.stock_work_order_update"],
+		"on_cancel": ["nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.gmg.stock_event", "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.production_status.stock_work_order_update"],
 		# Cap base-material WIP transfers at the plan's Full Sheets + Re-Issue Count. Narrowly
 		# scoped inside the handler (only Material Transfer for Manufacture linked to a WO/PP);
 		# normal stock entries are untouched.

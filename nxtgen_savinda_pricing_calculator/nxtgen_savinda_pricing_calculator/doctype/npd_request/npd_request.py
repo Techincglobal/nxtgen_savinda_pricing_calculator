@@ -138,7 +138,7 @@ class NPDRequest(Document):
 
 		from .sample_manufacturing import batch_signature
 		before = self.get_doc_before_save()
-		for field in ("sample_fg", "sample_bom", "sample_batch_signature", "sample_work_order"):
+		for field in ("sample_fg", "sample_bom", "sample_batch_signature", "sample_work_order", "production_status"):
 			if self.get(field) != (before.get(field) if before else None):
 				if self.get(field) or (before and before.get(field)):
 					frappe.throw(_("{0} is managed by sample manufacturing and cannot be changed manually.").format(field))

@@ -39,6 +39,7 @@ class TestGMG(unittest.TestCase):
   se['items']=[frappe._dict(item_code='FILM',s_warehouse='RAW',t_warehouse=None,transfer_qty=1.27),frappe._dict(item_code='FG',s_warehouse=None,t_warehouse='FG',transfer_qty=5)]
   # _dict.items is a method, so use an object for child-table attribute access.
   entry=Mock(name='SE',purpose='Repack',company='CO',items=se['items'])
+  entry.get.return_value = 'NPD'
   with patch.object(frappe.db,'get_value',return_value='NPD'),patch.object(frappe.db,'sql'),patch.object(frappe,'get_doc',side_effect=[d,frappe._dict(stock_uom='Meter')]):
    gmg.stock_event(entry,'on_submit')
-  d.db_set.assert_called_once_with({'gmg_status':'Ready for Handover','development_status':'Sample Completed'})
+  d.db_set.assert_called_once_with({'gmg_status':'Printed','production_status':'Printed','development_status':'Sample Completed'})

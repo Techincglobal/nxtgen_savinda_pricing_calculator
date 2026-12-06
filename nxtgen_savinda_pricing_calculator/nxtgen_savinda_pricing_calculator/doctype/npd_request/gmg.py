@@ -86,7 +86,7 @@ def create_repack(doc, material, length, source_warehouse, target_warehouse):
   frappe.throw(_('The sample FG must be enabled with the approved Sample UOM.'))
  area,qty = consumption(item,length)
  rate = positive(frappe.db.get_single_value('Costing Configuration','gmg_rate_per_sqi'),_('GMG Rate per SQI'))
- se = frappe.get_doc({'doctype':'Stock Entry','stock_entry_type':'Repack','company':doc.company,
+ se = frappe.get_doc({'doctype':'Stock Entry','stock_entry_type':'Repack','company':doc.company,'custom_npd_request':doc.name,
   'remarks':_('GMG sample consumption for NPD {0}. Printing charge is recorded on NPD, not added to stock valuation.').format(doc.name),
   'items':[{'item_code':material,'s_warehouse':source_warehouse,'qty':qty,'uom':item.stock_uom,'stock_uom':item.stock_uom,'conversion_factor':1},
            {'item_code':fg.name,'t_warehouse':target_warehouse,'qty':doc.sample_qty,'uom':fg.stock_uom,'stock_uom':fg.stock_uom,'conversion_factor':1,'is_finished_item':1}]})
@@ -104,7 +104,11 @@ def stock_event(entry, method=None):
  doc.reload()
  if method == 'on_cancel':
   if doc.gmg_handover_on:frappe.throw(_('GMG samples have been handed over. Reverse the handover through an approved correction process before cancelling stock.'))
-  doc.db_set('gmg_status','Pending Printing');return
+  doc.db_set({'gmg_status':'Pending Printing','production_status':'Pending Printing','development_status':'In Development'});return
+ if not entry.get('custom_npd_request'):
+  entry.custom_npd_request = doc.name
+ if entry.get('custom_npd_request') != doc.name:
+  frappe.throw(_('The Repack NPD link must match its source NPD.'))
  if doc.docstatus != 1 or doc.pricing_type != 'GMG':frappe.throw(_('The linked GMG NPD must remain approved.'))
  item = frappe.get_doc('Item',doc.gmg_material)
  _,qty = consumption(item,doc.gmg_length)
@@ -114,7 +118,7 @@ def stock_event(entry, method=None):
  for row,code,expected in [(inputs[0],doc.gmg_material,qty),(outputs[0],doc.sample_fg,doc.sample_qty)]:
   if row.item_code != code or abs(flt(row.transfer_qty)-flt(expected))>0.000001:
    frappe.throw(_('GMG material/output quantities must match the NPD. Cancel the draft and recreate to change actual length.'))
- if method == 'on_submit':doc.db_set({'gmg_status':'Ready for Handover','development_status':'Sample Completed'})
+ if method == 'on_submit':doc.db_set({'gmg_status':'Printed','production_status':'Printed','development_status':'Sample Completed'})
 
 
 def handover(doc,recipient,sheets,remarks=None):
@@ -137,7 +141,7 @@ def revise(doc, reason):
  if doc.gmg_handover_on:
   if frappe.session.user!='Administrator' and 'System Manager' not in frappe.get_roles():
    frappe.throw(_('System Manager is required to reverse a handover.'),frappe.PermissionError)
-  doc.db_set({'gmg_handover_on':None,'gmg_handover_by':None,'gmg_recipient':None,'gmg_sheets':0,'gmg_handover_remarks':None,'gmg_status':'Ready for Handover'})
+  doc.db_set({'gmg_handover_on':None,'gmg_handover_by':None,'gmg_recipient':None,'gmg_sheets':0,'gmg_handover_remarks':None,'gmg_status':'Printed'})
  elif doc.gmg_stock_entry:
   entry=frappe.get_doc('Stock Entry',doc.gmg_stock_entry)
   if entry.docstatus==1:frappe.throw(_('Cancel the submitted Repack using its standard cancellation action before revising consumption.'))

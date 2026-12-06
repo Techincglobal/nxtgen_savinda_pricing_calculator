@@ -126,7 +126,7 @@ function add_gmg_actions(frm) {
 			...[['source_warehouse','Material Source Warehouse'],['target_warehouse','Sample FG Warehouse']].map(([fieldname,label])=>({fieldname,label:__(label),fieldtype:'Link',options:'Warehouse',reqd:1,get_query:()=>({filters:{company:frm.doc.company,disabled:0,is_group:0}})}))
 		],v=>run('create_gmg_repack',v),__('GMG Material Consumption'),__('Create Draft Repack'));
 	},__("GMG"));
-	if (frm.doc.gmg_status === "Ready for Handover") frm.add_custom_button(__("Confirm GMG Handover"),()=>frappe.prompt([
+	if (["Printed", "Ready for Handover"].includes(frm.doc.gmg_status)) frm.add_custom_button(__("Confirm GMG Handover"),()=>frappe.prompt([
 		{fieldname:'recipient',label:__('Handed Over To'),fieldtype:'Data',reqd:1},
 		{fieldname:'sheets',label:__('Sheets Handed Over'),fieldtype:'Int',reqd:1},
 		{fieldname:'remarks',label:__('Remarks'),fieldtype:'Small Text'}
