@@ -12,6 +12,7 @@ frappe.ui.form.on("NPD Request", {
 		});
 	},
 	refresh(frm) {
+		if (frm.doc.pricing_type === "GMG") add_gmg_actions(frm);
 		if (frm.doc.inquiry && frm.doc.docstatus === 0) {
 			frm.add_custom_button(__("Fetch Inquiry Finishings"), function () {
 				const fetch = function () {
@@ -34,7 +35,7 @@ frappe.ui.form.on("NPD Request", {
 		}
 		if (frm.is_new()) return;
 
-		if (frm.doc.docstatus === 1 && frm.doc.workflow_state === "Approved" && (!frm.doc.sample_bom || !frm.doc.sample_fg)) {
+		if (frm.doc.docstatus === 1 && frm.doc.workflow_state === "Approved" && (frm.doc.pricing_type === "GMG" ? !frm.doc.sample_fg : (!frm.doc.sample_bom || !frm.doc.sample_fg))) {
 			frm.add_custom_button(__("Complete Sample Manufacturing"), () => {
 				frm.call({doc: frm.doc, method: "complete_sample_manufacturing", freeze: true,
 					freeze_message: __("Completing sample Item and BOM…"),
@@ -74,13 +75,14 @@ frappe.ui.form.on("NPD Request", {
 			}
 		}
 
-		if (frm.doc.docstatus === 0) frm.dashboard.set_headline(__("Enter total materials for the entire Sample Qty. Approval creates the sample FG and submitted BOM. Then use Create Work Order to manufacture the sample."));
+		if (frm.doc.docstatus === 0 && frm.doc.pricing_type !== "GMG") frm.dashboard.set_headline(__("Enter total materials for the entire Sample Qty. Approval creates the sample FG and submitted BOM. Then use Create Work Order to manufacture the sample."));
 
 		// ── Print / PDF (format by pricing type) ──
 		frm.add_custom_button(__("Download PDF"), function () {
 			const format = {
 				Offset: "Offset NPD Sample Ticket",
 				Flexo: "Flexo NPD Sample Ticket",
+				GMG: "GMG NPD Sample Ticket",
 			}[frm.doc.pricing_type] || "NPD Job Ticket";
 			var url = "/api/method/frappe.utils.print_format.download_pdf?doctype=NPD+Request&name="
 				+ encodeURIComponent(frm.doc.name)
@@ -105,3 +107,30 @@ frappe.ui.form.on("NPD Required Material", {
 		});
 	}
 });
+
+
+function add_gmg_actions(frm) {
+	frm.set_query("gmg_material", () => ({filters:{item_group:["descendants of (inclusive)","Raw Material"],disabled:0,is_stock_item:1,has_variants:0}}));
+	frm.dashboard.set_headline(__("GMG uses 24-inch material width. Enter total consumed length for all copies; metre-stocked material must be a 24-inch reel. Printing charges are recorded separately from stock valuation."));
+	if (frm.is_new() || frm.doc.docstatus !== 1) return;
+	if (frm.doc.gmg_stock_entry) frm.add_custom_button(__("GMG Repack"), () => frappe.set_route("Form","Stock Entry",frm.doc.gmg_stock_entry),__("View"));
+	if (!frappe.user.has_role(["Pre-Print Team","System Manager"]) && frappe.session.user !== "Administrator") return;
+	const run = (method,args) => frm.call({doc:frm.doc,method,args,freeze:true,callback:r=>{
+		frm.reload_doc();if(r.message && r.message.stock_entry) frappe.set_route("Form","Stock Entry",r.message.stock_entry);
+	}});
+	if (["Pending Printing","Pending Stock Submission"].includes(frm.doc.gmg_status)) frm.add_custom_button(__("Create / Open GMG Repack"),()=>{
+		if (frm.doc.gmg_stock_entry && frm.doc.gmg_status === "Pending Stock Submission") return frappe.set_route("Form","Stock Entry",frm.doc.gmg_stock_entry);
+		frappe.prompt([
+			{fieldname:"material",label:__("Raw Material (24-inch width)"),fieldtype:"Link",options:"Item",reqd:1,default:frm.doc.gmg_material,get_query:()=>({filters:{item_group:["descendants of (inclusive)","Raw Material"],disabled:0,is_stock_item:1,has_variants:0}})},
+			{fieldname:"length",label:__("Actual Total Length (inches)"),fieldtype:"Float",reqd:1,default:frm.doc.gmg_length},
+			...[['source_warehouse','Material Source Warehouse'],['target_warehouse','Sample FG Warehouse']].map(([fieldname,label])=>({fieldname,label:__(label),fieldtype:'Link',options:'Warehouse',reqd:1,get_query:()=>({filters:{company:frm.doc.company,disabled:0,is_group:0}})}))
+		],v=>run('create_gmg_repack',v),__('GMG Material Consumption'),__('Create Draft Repack'));
+	},__("GMG"));
+	if (frm.doc.gmg_status === "Ready for Handover") frm.add_custom_button(__("Confirm GMG Handover"),()=>frappe.prompt([
+		{fieldname:'recipient',label:__('Handed Over To'),fieldtype:'Data',reqd:1},
+		{fieldname:'sheets',label:__('Sheets Handed Over'),fieldtype:'Int',reqd:1},
+		{fieldname:'remarks',label:__('Remarks'),fieldtype:'Small Text'}
+	],v=>run('confirm_gmg_handover',v),__('Internal Handover'),__('Confirm')),__('GMG'));
+	if (frm.doc.gmg_stock_entry) frm.add_custom_button(__("Correct GMG Record"),()=>frappe.prompt(
+		{fieldname:'reason',label:__('Correction reason'),fieldtype:'Small Text',reqd:1},v=>run('revise_gmg',v),__('GMG Correction')),__('GMG'));
+}

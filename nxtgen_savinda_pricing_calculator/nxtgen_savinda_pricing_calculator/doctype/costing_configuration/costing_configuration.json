@@ -23,7 +23,8 @@
   "column_break_rskt",
   "has_color",
   "section_flexo",
-  "flexo_wastage"
+  "flexo_wastage",
+  "gmg_rate_per_sqi"
  ],
  "fields": [
   {
@@ -130,6 +131,13 @@
    "fieldname": "has_color",
    "fieldtype": "Float",
    "label": "Has Color"
+  },
+  {
+   "fieldname": "gmg_rate_per_sqi",
+   "label": "GMG Rate per SQI (LKR)",
+   "fieldtype": "Float",
+   "default": "4.60",
+   "non_negative": 1
   }
  ],
  "index_web_pages_for_search": 1,

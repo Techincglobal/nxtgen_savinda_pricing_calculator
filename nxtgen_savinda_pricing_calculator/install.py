@@ -65,6 +65,8 @@ def after_install():
 	_ensure_npd_request_workflow()
 	from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.sample_manufacturing import ensure_sample_group
 	ensure_sample_group()
+	from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.gmg import setup_defaults
+	setup_defaults()
 	_ensure_packing_workflow()
 	_seed_install_only_fixtures()
 	from frappe.modules.patch_handler import run_single
@@ -105,6 +107,8 @@ def after_migrate():
 	_ensure_npd_request_workflow()
 	from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.sample_manufacturing import ensure_sample_group
 	ensure_sample_group()
+	from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.npd_request.gmg import setup_defaults
+	setup_defaults()
 	_ensure_packing_workflow()
 	# Legacy transaction/workflow conversions are explicit repair operations only.
 	# Installing/updating must not rewrite existing plans or deactivate site workflows.
@@ -168,7 +172,7 @@ def _migrate_flexo_planning_rows():
 CODE_PRINT_FORMATS = (
 	"offset_job_ticket", "flexo_job_ticket", "offset_npd_job_ticket", "flexo_npd_job_ticket",
 	"savinda_quotation", "product_costing_summary",
-	"aod", "offset_npd_sample_ticket", "flexo_npd_sample_ticket",
+	"aod", "offset_npd_sample_ticket", "flexo_npd_sample_ticket", "gmg_npd_sample_ticket",
 )
 
 

@@ -52,6 +52,21 @@
   "technical_workstation",
   "development_status",
   "development_cost",
+  "gmg_section",
+  "gmg_material",
+  "gmg_width",
+  "gmg_length",
+  "gmg_summary",
+  "gmg_area",
+  "gmg_rate",
+  "gmg_cost",
+  "gmg_stock_entry",
+  "gmg_status",
+  "gmg_recipient",
+  "gmg_sheets",
+  "gmg_handover_by",
+  "gmg_handover_on",
+  "gmg_handover_remarks",
   "section_technical_offset",
   "full_sheet_size",
   "cut_sheet_size",
@@ -113,7 +128,7 @@
    "fieldname": "pricing_type",
    "fieldtype": "Select",
    "label": "Pricing Type",
-   "options": "Offset\nFlexo\nDigital",
+   "options": "Offset\nFlexo\nDigital\nGMG",
    "default": "Offset",
    "reqd": 1,
    "in_list_view": 1,
@@ -716,6 +731,126 @@
    "options": "Work Order",
    "read_only": 1,
    "allow_on_submit": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_section",
+   "label": "GMG Technical Details",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.pricing_type=='GMG'"
+  },
+  {
+   "fieldname": "gmg_material",
+   "label": "Material",
+   "fieldtype": "Link",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "options": "Item",
+   "read_only": 0,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_width",
+   "label": "Width (inches)",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1,
+   "default": "24"
+  },
+  {
+   "fieldname": "gmg_length",
+   "label": "Actual Total Length (inches)",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 0,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_summary",
+   "label": "GMG Consumption & Handover",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.pricing_type=='GMG'"
+  },
+  {
+   "fieldname": "gmg_area",
+   "label": "Actual Area (SQI)",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_rate",
+   "label": "Rate per SQI (LKR)",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_cost",
+   "label": "Printing Charge (LKR)",
+   "fieldtype": "Currency",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_stock_entry",
+   "label": "GMG Repack",
+   "fieldtype": "Link",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "options": "Stock Entry",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_status",
+   "label": "GMG Status",
+   "fieldtype": "Data",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_recipient",
+   "label": "Handed Over To",
+   "fieldtype": "Data",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_sheets",
+   "label": "Sheets Handed Over",
+   "fieldtype": "Int",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_handover_by",
+   "label": "Handed Over By",
+   "fieldtype": "Link",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_handover_on",
+   "label": "Handed Over On",
+   "fieldtype": "Datetime",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gmg_handover_remarks",
+   "label": "Handover Remarks",
+   "fieldtype": "Small Text",
+   "depends_on": "eval:doc.pricing_type=='GMG'",
+   "read_only": 1,
    "no_copy": 1
   }
  ],

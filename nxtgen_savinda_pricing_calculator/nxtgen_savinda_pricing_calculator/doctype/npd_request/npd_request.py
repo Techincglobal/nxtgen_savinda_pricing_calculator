@@ -36,11 +36,19 @@ class NPDRequest(Document):
 		if self.get("workflow_state") != "Approved":
 			frappe.throw(_("Approve the NPD Request through its approval workflow before submitting."))
 		from .sample_manufacturing import validate_batch
-		validate_batch(self)
+		if self.pricing_type == "GMG":
+			from .gmg import validate_approval
+			validate_approval(self)
+		else:
+			validate_batch(self)
 
 	def on_submit(self):
 		from .sample_manufacturing import create_sample_manufacturing
-		create_sample_manufacturing(self)
+		if self.pricing_type == "GMG":
+			from .gmg import create_fg
+			create_fg(self)
+		else:
+			create_sample_manufacturing(self)
 
 	@frappe.whitelist(methods=["POST"])
 	def complete_sample_manufacturing(self):
@@ -105,7 +113,29 @@ class NPDRequest(Document):
 		self.db_set("sample_work_order", order.name)
 		return {"work_order": order.name, "existing": False}
 
+	@frappe.whitelist(methods=["POST"])
+	def create_gmg_repack(self, material, length, source_warehouse, target_warehouse):
+		from .gmg import create_repack
+		return create_repack(self, material, length, source_warehouse, target_warehouse)
+
+	@frappe.whitelist(methods=["POST"])
+	def confirm_gmg_handover(self, recipient, sheets, remarks=None):
+		from .gmg import handover
+		return handover(self, recipient, sheets, remarks)
+
+	@frappe.whitelist(methods=["POST"])
+	def revise_gmg(self, reason):
+		from .gmg import revise
+		return revise(self, reason)
+
+	def before_cancel(self):
+		if self.get("gmg_stock_entry") and frappe.db.get_value("Stock Entry", self.gmg_stock_entry, "docstatus") != 2:
+			frappe.throw(_("Cancel the linked GMG Repack before cancelling this NPD."))
+
 	def validate(self):
+		from .gmg import validate_changes
+		validate_changes(self)
+
 		from .sample_manufacturing import batch_signature
 		before = self.get_doc_before_save()
 		for field in ("sample_fg", "sample_bom", "sample_batch_signature", "sample_work_order"):

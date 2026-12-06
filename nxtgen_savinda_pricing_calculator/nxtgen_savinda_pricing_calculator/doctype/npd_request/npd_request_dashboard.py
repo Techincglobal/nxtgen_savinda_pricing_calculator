@@ -8,10 +8,10 @@ def get_data():
 			"Opportunity": "inquiry",
 			"Item": "sample_fg",
 			"BOM": "sample_bom",
-			"Work Order": "sample_work_order",
+			"Stock Entry": "gmg_stock_entry", "Work Order": "sample_work_order",
 		},
 		"transactions": [
 			{"label": _("Source"), "items": ["Opportunity"]},
-			{"label": _("Sample Manufacturing"), "items": ["Item", "BOM", "Work Order"]},
+			{"label": _("Sample Manufacturing"), "items": ["Item", "BOM", "Work Order", "Stock Entry"]},
 		],
 	}

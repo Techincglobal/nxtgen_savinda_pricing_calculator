@@ -22,7 +22,7 @@ def batch_signature(doc):
 	return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
-def validate_batch(doc):
+def validate_batch(doc, require_materials=True):
 	positive(doc.get("sample_qty"), _("Sample Qty"))
 	if not doc.get("company") or not frappe.db.exists("Company", doc.company):
 		frappe.throw(_("Select a valid Company before approving the NPD Request."))
@@ -35,6 +35,8 @@ def validate_batch(doc):
 		frappe.throw(_("Select a valid Sample UOM."))
 	if frappe.db.get_value("UOM", doc.sample_uom, "must_be_whole_number") and flt(doc.sample_qty) % 1:
 		frappe.throw(_("Sample Qty must be a whole number for this UOM."))
+	if not require_materials:
+		return []
 	rows = doc.get("required_materials") or []
 	if not rows:
 		frappe.throw(_("Add at least one Required Material before approving the NPD Request."))
