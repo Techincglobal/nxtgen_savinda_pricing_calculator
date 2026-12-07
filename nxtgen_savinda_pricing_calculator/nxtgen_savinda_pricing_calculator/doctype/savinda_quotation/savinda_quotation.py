@@ -100,6 +100,8 @@ class SavindaQuotation(Document):
 	def before_insert(self):
 		self._fetch_from_cost_sheet()
 		self._fetch_from_inquiry()
+		from nxtgen_savinda_pricing_calculator.api.tax_status import set_quotation_tax_terms
+		set_quotation_tax_terms(self)
 		if not self.currency or (self.cost_sheet and not self.get("amended_from")
 			and self.currency == _company_currency()):
 			# Frappe pre-fills Link Currency with the system currency, even when
@@ -123,6 +125,9 @@ class SavindaQuotation(Document):
 					self.set(field, value)
 
 	def validate(self):
+		from nxtgen_savinda_pricing_calculator.api.tax_status import fill_tax_status
+		fill_tax_status(self)
+
 		self._validate_print_price_basis()
 		self._check_single_live_quotation()
 		if self.cost_sheet and frappe.db.get_value("Cost Sheet", self.cost_sheet, "custom_quote_as_bundle"):

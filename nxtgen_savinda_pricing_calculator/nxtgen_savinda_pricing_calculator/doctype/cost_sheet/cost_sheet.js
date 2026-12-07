@@ -215,6 +215,7 @@ frappe.ui.form.on("Cost Sheet", {
 				if (!frm.doc.colour) frm.set_value("colour", o.custom_colour || 0);
 				if (!frm.doc.item_group) frm.set_value("item_group", o.custom_item_group || "");
 				if (!frm.doc.tiep) frm.set_value("tiep", o.custom_tiep || "");
+				if (!frm.doc.vat_status) frm.set_value("vat_status", o.custom_vat_status || "");
 
 				// Copy finishing operations from inquiry (only if table is currently empty)
 				if (!frm.doc.operations || !frm.doc.operations.length) {

@@ -2566,12 +2566,13 @@ def get_inquiry_material_guidance(cost_sheet=None, calculation_breakdown=None):
         return {"tiep": "", "materials": [], "inquiry": ""}
     sheet = frappe.get_doc("Cost Sheet", cost_sheet)
     sheet.check_permission("read")
-    result = {"tiep": sheet.get("tiep") or "", "materials": [], "inquiry": sheet.get("inquiry") or ""}
+    result = {"tiep": sheet.get("tiep") or "", "vat_status": sheet.get("vat_status") or "", "materials": [], "inquiry": sheet.get("inquiry") or ""}
     if not result["inquiry"]:
         return result
     inquiry = frappe.get_doc("Opportunity", result["inquiry"])
     inquiry.check_permission("read")
-    result["tiep"] = inquiry.get("custom_tiep") or result["tiep"]
+    result["tiep"] = result["tiep"] or inquiry.get("custom_tiep") or ""
+    result["vat_status"] = result["vat_status"] or inquiry.get("custom_vat_status") or ""
     for field in ("custom_board", "custom_paper"):
         value = inquiry.get(field)
         if value:

@@ -9,6 +9,8 @@
   "inquiry",
   "column_break_1",
   "cost_sheet",
+  "tiep",
+  "vat_status",
   "section_break_customer",
   "customer",
   "customer_name",
@@ -301,6 +303,20 @@
    "allow_on_submit": 1,
    "depends_on": "eval:doc.quote_by_pieces",
    "mandatory_depends_on": "eval:doc.quote_by_pieces"
+  },
+  {
+   "fieldname": "tiep",
+   "label": "Tax Type (BOI/TIEP)",
+   "fieldtype": "Select",
+   "options": "\nTIEP\nNON TIEP\nBOI",
+   "read_only": 1
+  },
+  {
+   "fieldname": "vat_status",
+   "label": "VAT Status",
+   "fieldtype": "Select",
+   "options": "\nVAT\nNon VAT\nExcepted",
+   "read_only": 1
   }
  ],
  "is_submittable": 1,

@@ -55,11 +55,11 @@ def consumption(item, length):
  length = positive(length, _('Actual Total Length'))
  area = length * 24
  uom = item.stock_uom.strip().lower()
- if uom in ('square inch','square inches','sqi'): qty = area
+ if uom in ('square inch','square inches','sqi','sqins'): qty = area
  elif uom in ('square meter','square metre','sqmt','m2','m²'): qty = area * 0.00064516
  elif uom in ('meter','metre','m'): qty = length * 0.0254
  else:
-  factor = material_conversion(item, 'Square Inch')
+  factor = material_conversion(item, 'sqins') or material_conversion(item, 'Square Inch')
   if factor <= 0 or not math.isfinite(factor):
    frappe.throw(_('Configure Square Inch to stock UOM conversion on material {0}.').format(item.name))
   qty = area * factor
@@ -85,10 +85,12 @@ def create_repack(doc, material, length, source_warehouse, target_warehouse):
  if fg.disabled or not fg.is_stock_item or fg.stock_uom != doc.sample_uom or fg.item_group != 'sample-fg':
   frappe.throw(_('The sample FG must be enabled with the approved Sample UOM.'))
  area,qty = consumption(item,length)
+ if not frappe.db.exists('UOM', 'sqins'):
+  frappe.throw(_('Run app migration to install the sqins UOM before creating GMG consumption.'))
  rate = positive(frappe.db.get_single_value('Costing Configuration','gmg_rate_per_sqi'),_('GMG Rate per SQI'))
  se = frappe.get_doc({'doctype':'Stock Entry','stock_entry_type':'Repack','company':doc.company,'custom_npd_request':doc.name,
   'remarks':_('GMG sample consumption for NPD {0}. Printing charge is recorded on NPD, not added to stock valuation.').format(doc.name),
-  'items':[{'item_code':material,'s_warehouse':source_warehouse,'qty':qty,'uom':item.stock_uom,'stock_uom':item.stock_uom,'conversion_factor':1},
+  'items':[{'item_code':material,'s_warehouse':source_warehouse,'qty':area,'uom':'sqins','stock_uom':item.stock_uom,'conversion_factor':qty/area},
            {'item_code':fg.name,'t_warehouse':target_warehouse,'qty':doc.sample_qty,'uom':fg.stock_uom,'stock_uom':fg.stock_uom,'conversion_factor':1,'is_finished_item':1}]})
  se.insert()
  doc.db_set({'gmg_material':material,'gmg_length':flt(length),'gmg_width':24,'gmg_area':area,'gmg_rate':rate,'gmg_cost':round(area*rate,2),
@@ -155,6 +157,8 @@ def revise(doc, reason):
 
 
 def setup_defaults():
- """Seed only a missing rate; never replace an administrator's configured rate."""
+ """Seed GMG defaults without replacing existing settings or UOMs."""
+ if not frappe.db.exists("UOM", "sqins"):
+  frappe.get_doc({"doctype":"UOM", "uom_name":"sqins", "must_be_whole_number":0}).insert()
  if frappe.db.get_singles_dict('Costing Configuration').get('gmg_rate_per_sqi') in (None, ''):
   frappe.db.set_single_value('Costing Configuration','gmg_rate_per_sqi',4.6)

@@ -6,7 +6,7 @@ from . import gmg
 
 class TestGMG(unittest.TestCase):
  def test_total_batch_area_and_stock_units(self):
-  for uom, expected in [('Square Inch',1200),('Square Meter',0.774192),('Meter',1.27)]:
+  for uom, expected in [('sqins',1200),('Square Inch',1200),('Square Meter',0.774192),('Meter',1.27)]:
    area,qty=gmg.consumption(frappe._dict(name='FILM',stock_uom=uom),50)
    self.assertEqual(area,1200)
    self.assertAlmostEqual(qty,expected)

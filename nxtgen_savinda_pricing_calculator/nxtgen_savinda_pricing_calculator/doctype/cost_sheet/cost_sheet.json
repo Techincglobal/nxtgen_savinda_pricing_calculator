@@ -15,6 +15,7 @@
   "column_break_lcvc",
   "sales_person",
   "tiep",
+  "vat_status",
   "column_break_oudl",
   "item_group",
   "colour",
@@ -200,8 +201,9 @@
    "fetch_from": "inquiry.custom_tiep",
    "fieldname": "tiep",
    "fieldtype": "Select",
-   "label": "TIEP",
-   "options": "TIEP\nNON TIEP"
+   "label": "Tax Type (BOI/TIEP)",
+   "options": "\nTIEP\nNON TIEP\nBOI",
+   "fetch_if_empty": 1
   },
   {
    "fetch_from": "inquiry.custom_colour",
@@ -250,6 +252,13 @@
    "fieldname": "tab_break_artwork",
    "fieldtype": "Tab Break",
    "label": "Artwork & Approval"
+  },
+  {
+   "fieldname": "vat_status",
+   "label": "VAT Status",
+   "fieldtype": "Select",
+   "options": "\nVAT\nNon VAT\nExcepted",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,

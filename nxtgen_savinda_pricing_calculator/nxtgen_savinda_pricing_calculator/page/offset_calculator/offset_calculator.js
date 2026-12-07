@@ -1873,7 +1873,8 @@ function oc_mount_app(el) {
           <span v-if="materialReady" class="oc-auto-ok">✓ auto-included</span>
         </div>
       <div class="oc-hint" style="margin:8px 0;padding:8px;background:#f0f4ff">
-        <strong>TIEP status:</strong> {{ inquiryGuidance.tiep || 'Not specified' }}
+        <strong>Tax Type (BOI/TIEP):</strong> {{ inquiryGuidance.tiep || 'Not specified' }}
+        <div><strong>VAT Status:</strong> {{ inquiryGuidance.vat_status || 'Not specified' }}</div>
         <div v-if="inquiryGuidance.materials.length"><strong>Inquiry board / paper:</strong> {{ inquiryGuidance.materials.join(' / ') }}</div>
       </div>
         <!-- Material type toggle -->
