@@ -68,7 +68,7 @@ function bb_mount_app(el) {
 					carton_size: '',
 					no_of_colors: 0, material_rate: 0, base_material: '',
 					no_of_cuts: 0, no_of_ups: 0, cut_sheet_ups: 0,
-					full_sheet_l: 0, full_sheet_w: 0, cut_sheet_l: 0, cut_sheet_w: 0,
+					full_sheet_l: 0, full_sheet_w: 0, cut_sheet_l: 0, cut_sheet_w: 0, cut_sheet_l_2: 0, cut_sheet_w_2: 0,
 					reel_width_mm: 0, reel_length_m: 0, product_width_mm: 0,
 					product_length_mm: 0, product_margin_mm: 0, product_gap_mm: 0,
 				},
@@ -1072,6 +1072,9 @@ function bb_mount_app(el) {
                 <input type="number" min="0" step="0.01" class="bb-inp" style="width:90px" v-model.number="drivers.cut_sheet_l" @input="onDriverChange" /></div>
               <div><div class="bb-sheet-lbl">Cut Sheet W</div>
                 <input type="number" min="0" step="0.01" class="bb-inp" style="width:90px" v-model.number="drivers.cut_sheet_w" @input="onDriverChange" /></div>
+              <div class="bb-field"><label>Cut Sheet 2 L (in)</label><input type="number" min="0" class="bb-inp" style="width:90px" v-model.number="drivers.cut_sheet_l_2" @input="onDriverChange" /></div>
+              <div class="bb-field"><label>Cut Sheet 2 W (in)</label><input type="number" min="0" class="bb-inp" style="width:90px" v-model.number="drivers.cut_sheet_w_2" @input="onDriverChange" /></div>
+              <small v-if="drivers.cut_sheet_l_2 && drivers.cut_sheet_w_2">Full Sheet First — ups are the total per full sheet.</small>
             </template>
             <!-- Flexo -->
             <template v-if="pricingType === 'Flexo'">

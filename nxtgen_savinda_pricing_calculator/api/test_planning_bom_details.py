@@ -34,6 +34,14 @@ class TestPlanningBOMDetails(unittest.TestCase):
 		self.stack.enter_context(patch.object(api, "_get_config", return_value={
 			"offset_wastage_pct": .05, "offset_wastage_min": 100, "flexo_wastage": [(99, 20, .1)]}))
 
+	def test_two_cut_sizes_recalculate_from_full_sheet_ups(self):
+		self.bom.update(custom_cut_sheet_size_2="31 x 20", custom_no_of_ups=21)
+		values = api.planning_row_details("FG", "BOM-NEW", 20000)
+		self.assertEqual(values["required_cut_sheet_qty"], 1906)
+		self.assertEqual(values["full_sheet_qty"], 1203)
+		self.assertEqual(values["cut_sheet_qty"], 2406)
+
+
 	def test_selected_offset_bom_overrides_library_and_old_costing(self):
 		values = api.planning_row_details("FG", "BOM-NEW", 10000)
 		self.cb.assert_called_once_with("CB-NEW")

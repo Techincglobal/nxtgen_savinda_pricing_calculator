@@ -11,6 +11,8 @@ from frappe.utils import flt, cint
 class CalculationBreakdown(Document):
 
 	def validate(self):
+		from nxtgen_savinda_pricing_calculator.api.offset_calculator import _full_sheet_first
+		_full_sheet_first(self.as_dict())
 		self._resolve_price_list()
 		self._default_carton_size()
 		# Calculator results already include base material, extra production cost,
@@ -26,6 +28,12 @@ class CalculationBreakdown(Document):
 		self._calc_cost_fact_amounts()
 		self._calc_pricing_summary()
 		self._render_pricing_html()
+
+	@frappe.whitelist()
+	def preview_sheet_requirements(self):
+		self.check_permission("write")
+		from nxtgen_savinda_pricing_calculator.api.offset_calculator import _calc_sheet
+		return _calc_sheet(self.as_dict())
 
 	def before_submit(self):
 		self.validate()
@@ -46,8 +54,9 @@ class CalculationBreakdown(Document):
 				return None
 		for field, source in (("full_sheet_l", "full_sheet_l"), ("full_sheet_w", "full_sheet_w"),
 			("cut_sheet_l", "cut_sheet_l"), ("cut_sheetw", "cut_sheet_w"),
+			("cut_sheet_l_2", "cut_sheet_l_2"), ("cut_sheet_w_2", "cut_sheet_w_2"),
 			("no_of_cuts", "no_of_cuts"), ("no_of_ups", "no_of_ups"), ("no_of_colors", "no_of_colors")):
-			if source in form and flt(self.get(field)) != flt(form[source]):
+			if (source in form or source in ("cut_sheet_l_2", "cut_sheet_w_2")) and flt(self.get(field)) != flt(form.get(source)):
 				return None
 		cost_rows = (state.get("calc_result") or {}).get("cost_rows") or []
 		if len(cost_rows) != len(self.get("cost_facts") or []):
@@ -92,6 +101,12 @@ class CalculationBreakdown(Document):
 		if not item_qty:
 			return
 
+		from nxtgen_savinda_pricing_calculator.api.offset_calculator import _full_sheet_first, _calc_sheet
+		if _full_sheet_first(self.as_dict()):
+			for key, value in _calc_sheet(self.as_dict()).items():
+				if self.meta.has_field(key):
+					self.set(key, value)
+			return
 		cut_sheet_ups  = max(no_ups // no_cuts, 1)
 		cut_sheet_qty  = math.ceil(item_qty / cut_sheet_ups)
 		wastage        = max(math.ceil(cut_sheet_qty * 0.05), 500)

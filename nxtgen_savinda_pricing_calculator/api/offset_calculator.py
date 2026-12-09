@@ -387,6 +387,9 @@ def calculate(payload):
             sheet["wastage"] = flt(_w)
             sheet["req_cut_sheets"] = flt(sheet.get("cut_sheet_qty", 0)) + flt(_w)
             sheet["full_sheet_qty"] = math.ceil(sheet["req_cut_sheets"] / _no_cuts) if sheet["req_cut_sheets"] else 0
+        if _w not in (None, "") and _full_sheet_first(form):
+            sheet["req_cut_sheets"] = sheet["full_sheet_qty"] * _no_cuts
+            sheet["wastage"] = sheet["req_cut_sheets"] - sheet["cut_sheet_qty"]
         full_sheet_qty = sheet.get("full_sheet_qty", 0)
         cut_sheet_qty  = sheet.get("cut_sheet_qty",  0)
         cut_sheet_area = flt(form.get("cut_sheet_l", 0)) * flt(form.get("cut_sheet_w", 0))
@@ -709,6 +712,9 @@ def save_costing(payload):
     doc.full_sheet_w  = flt(form.get("full_sheet_w", 0))
     doc.cut_sheet_l   = flt(form.get("cut_sheet_l", 0))
     doc.cut_sheetw    = flt(form.get("cut_sheet_w", 0))
+    _full_sheet_first(form)  # Validate the saved layout on the server too.
+    doc.cut_sheet_l_2 = flt(form.get("cut_sheet_l_2"))
+    doc.cut_sheet_w_2 = flt(form.get("cut_sheet_w_2"))
     doc.no_of_cuts    = cint(form.get("no_of_cuts", 1))
     doc.no_of_ups     = cint(form.get("no_of_ups",  1))
     doc.no_of_colors  = cint(form.get("no_of_colors", 0))
@@ -822,6 +828,8 @@ def load_costing(name):
             if doc.carton_size and not (state.get("form") or {}).get("carton_size"):
                 state.setdefault("form", {})["carton_size"] = doc.carton_size
             state.setdefault("form", {}).setdefault("remarks", doc.get("remarks") or "")
+            for key in ("cut_sheet_l_2", "cut_sheet_w_2"):
+                state["form"].setdefault(key, flt(doc.get(key)))
             return state
         except Exception:
             pass
@@ -840,6 +848,8 @@ def load_costing(name):
         "full_sheet_w":  flt(doc.full_sheet_w),
         "cut_sheet_l":   flt(doc.cut_sheet_l),
         "cut_sheet_w":   flt(doc.cut_sheetw),
+        "cut_sheet_l_2": flt(doc.get("cut_sheet_l_2")),
+        "cut_sheet_w_2": flt(doc.get("cut_sheet_w_2")),
         "no_of_cuts":    cint(doc.no_of_cuts),
         "no_of_ups":     cint(doc.no_of_ups),
         "no_of_colors":  cint(doc.no_of_colors),
@@ -1220,11 +1230,25 @@ def _get_item_rate(item_code, price_list):
     return flt(frappe.db.get_value("Item", item_code, "valuation_rate") or 0)
 
 
+def _full_sheet_first(form):
+    if form.get("pricing_type") == "Flexo":
+        return False
+    length, width = flt(form.get("cut_sheet_l_2")), flt(form.get("cut_sheet_w_2"))
+    if length or width:
+        if not all(math.isfinite(v) and v > 0 for v in (length, width)):
+            frappe.throw(frappe._("Enter both positive dimensions for Cut Sheet Size 2, or clear both."))
+        if cint(form.get("no_of_cuts")) < 2 or cint(form.get("no_of_ups")) <= 0:
+            frappe.throw(frappe._("Two cut sizes require at least two cuts and positive total ups per full sheet."))
+        return True
+    return False
+
+
 def _calc_sheet(form, breakdown_qtys=None):
     no_cuts = max(cint(form.get("no_of_cuts")) or 1, 1)
     no_ups  = max(cint(form.get("no_of_ups"))  or 1, 1)
     cfg     = _get_config()
-    cup     = max(no_ups // no_cuts, 1)
+    full_first = _full_sheet_first(form)
+    cup     = no_ups / no_cuts if full_first else max(no_ups // no_cuts, 1)
 
     qtys = [flt(q) for q in (breakdown_qtys or [])] if breakdown_qtys else [flt(form.get("item_qty") or 0)]
     qtys = [q for q in qtys if q > 0]
@@ -1238,16 +1262,17 @@ def _calc_sheet(form, breakdown_qtys=None):
     total_fqty  = 0
 
     for qty in qtys:
-        cqty  = math.ceil(qty / cup)
+        cqty  = math.ceil(qty / no_ups) * no_cuts if full_first else math.ceil(qty / cup)
         waste = max(math.ceil(cqty * cfg["offset_wastage_pct"]), cfg["offset_wastage_min"])
         rqty  = cqty + waste
         fqty  = math.ceil(rqty / no_cuts)
         total_cqty  += cqty
-        total_waste += waste
-        total_rqty  += rqty
+        total_waste += (fqty * no_cuts - cqty) if full_first else waste
+        total_rqty  += fqty * no_cuts if full_first else rqty
         total_fqty  += fqty
 
     return {
+        "sheet_calculation_method": "Full Sheet First" if full_first else "Cut Sheet First",
         "cut_sheet_ups":  cup,
         "cut_sheet_qty":  total_cqty,
         "wastage":        total_waste,

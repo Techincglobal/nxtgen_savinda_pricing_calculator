@@ -51,6 +51,18 @@ function cf_debounce(fn, ms) {
 // ============================================================
 
 function calc_sheet_requirements(frm) {
+    frm._sheet_request = (frm._sheet_request || 0) + 1;
+    if (frm.doc.pricing_type !== "Flexo" && (frm.doc.cut_sheet_l_2 || frm.doc.cut_sheet_w_2)) {
+        if (!(frm.doc.cut_sheet_l_2 > 0 && frm.doc.cut_sheet_w_2 > 0)) return;
+        const request = frm._sheet_request;
+        frm.call("preview_sheet_requirements").then(r => {
+            if (request !== frm._sheet_request || !r.message) return;
+            const values = {};
+            ["cut_sheet_ups", "cut_sheet_qty", "wastage", "req_cut_sheets", "full_sheet_qty"].forEach(k => values[k] = r.message[k]);
+            frm.set_value(values).then(() => schedule_summary(frm));
+        });
+        return;
+    }
 
 	var no_cuts = Math.max(frm.doc.no_of_cuts || 1, 1);
 	var no_ups = Math.max(frm.doc.no_of_ups || 1, 1);
@@ -446,6 +458,8 @@ frappe.ui.form.on("Calculation Breakdown", {
 	},
 
 	// Header field changes → recalc sheets + summary
+	cut_sheet_l_2: function (frm) { schedule_sheet_calc(frm); },
+	cut_sheet_w_2: function (frm) { schedule_sheet_calc(frm); },
 	no_of_cuts: function (frm) { schedule_sheet_calc(frm); },
 	no_of_ups: function (frm) { schedule_sheet_calc(frm); },
 	no_of_colors: function (frm) { schedule_sheet_calc(frm); },

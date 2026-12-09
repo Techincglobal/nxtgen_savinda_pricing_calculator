@@ -239,7 +239,7 @@ def _upsert_product_library(fg_item_code, cost_item=None, customer_ref=None, ove
 				cb = frappe.db.get_value(
 					"Calculation Breakdown", cb_name,
 					["name", "pricing_type", "no_of_colors", "no_of_ups",
-					 "full_sheet_l", "full_sheet_w", "cut_sheet_l", "cut_sheetw",
+					 "full_sheet_l", "full_sheet_w", "cut_sheet_l", "cut_sheetw", "cut_sheet_l_2", "cut_sheet_w_2", "no_of_cuts",
 					 "ui_state"],
 					as_dict=True,
 				) or {}
@@ -275,6 +275,8 @@ def _upsert_product_library(fg_item_code, cost_item=None, customer_ref=None, ove
 			"full_sheet_size":       _size(cb.get("full_sheet_l"), cb.get("full_sheet_w")),
 			"cut_sheet_size":        _size(cb.get("cut_sheet_l") or ci.get("cut_sheet_l"),
 			                               cb.get("cut_sheetw") or ci.get("cut_sheet_w")),
+			"cut_sheet_size_2": _size(cb.get("cut_sheet_l_2"), cb.get("cut_sheet_w_2")),
+			"no_of_cuts": cint(cb.get("no_of_cuts")),
 			"width_mm":              w,
 			"length_mm":             l,
 			"bom_remark":            ci.get("bom_remark") or "",

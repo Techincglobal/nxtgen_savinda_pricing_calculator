@@ -55,7 +55,7 @@ def planning_row_details(fg_item, bom_no, quantity, pricing_type="Offset", plann
 		form = dict((json.loads(cb.get("ui_state") or "{}") or {}).get("form") or {})
 	except (TypeError, ValueError):
 		form = {}
-	for field in ("no_of_ups", "no_of_cuts", "no_of_colors", "full_sheet_l", "full_sheet_w", "cut_sheet_l"):
+	for field in ("no_of_ups", "no_of_cuts", "no_of_colors", "full_sheet_l", "full_sheet_w", "cut_sheet_l", "cut_sheet_l_2", "cut_sheet_w_2"):
 		form.setdefault(field, cb.get(field) or 0)
 	form.setdefault("cut_sheet_w", cb.get("cut_sheetw") or 0)
 	form.update(_library_bom_inputs(fg_item, pricing_type))
@@ -68,10 +68,13 @@ def planning_row_details(fg_item, bom_no, quantity, pricing_type="Offset", plann
 		if bom.get("custom_calculation_breakdown") or flt(bom.get("custom_no_of_colors")) > 0:
 			form["no_of_colors"] = cint(bom.get("custom_no_of_colors"))
 		for source, targets in (("custom_full_sheet_size", ("full_sheet_l", "full_sheet_w")),
-			("custom_cut_sheet_size", ("cut_sheet_l", "cut_sheet_w"))):
+			("custom_cut_sheet_size", ("cut_sheet_l", "cut_sheet_w")),
+			("custom_cut_sheet_size_2", ("cut_sheet_l_2", "cut_sheet_w_2"))):
 			pair = _library_sheet_size(bom.get(source))
 			if pair:
 				form.update(zip(targets, pair))
+		if bom.get("custom_cut_sheet_size_2") == "":
+			form.update(cut_sheet_l_2=0, cut_sheet_w_2=0)
 	qty = max(flt(quantity), 0)
 	base = (bom.get("custom_base_material") or _base_material(bom, cb.get("base_material"))) if bom and planning_type != "Assembly" else ""
 	out = {"item_name": frappe.db.get_value("Item", fg_item, "item_name") or fg_item,
@@ -84,6 +87,10 @@ def planning_row_details(fg_item, bom_no, quantity, pricing_type="Offset", plann
 		cfg = _get_config()
 		cut_qty = math.ceil(qty / cut_ups) if qty and cut_ups else 0
 		waste = max(math.ceil(cut_qty * flt(cfg.get("offset_wastage_pct"))), cint(cfg.get("offset_wastage_min"))) if cut_qty else 0
+		from nxtgen_savinda_pricing_calculator.api.offset_calculator import _full_sheet_first, _calc_sheet
+		if _full_sheet_first(form):
+			sheet = _calc_sheet(dict(form, item_qty=qty))
+			cut_qty, waste = sheet["cut_sheet_qty"], sheet["wastage"]
 		out.update(ups=ups, cuts=cuts, required_cut_sheet_qty=cut_qty, cut_sheet_qty=cut_qty + waste, cut_sheet_qty_includes_wastage=1, wastage=waste,
 			full_sheet_qty=math.ceil((cut_qty + waste) / cuts),
 			full_sheet_size=(bom.get("custom_full_sheet_size") if bom else "") or job_ticket._size_str(form.get("full_sheet_l"), form.get("full_sheet_w")),

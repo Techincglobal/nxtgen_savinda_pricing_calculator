@@ -43,6 +43,8 @@
   "section_tech_offset",
   "full_sheet_size",
   "cut_sheet_size",
+  "cut_sheet_size_2",
+  "no_of_cuts",
   "pasting_type",
   "column_break_off",
   "proof_standard",
@@ -259,7 +261,7 @@
    "collapsible": 1,
    "fieldname": "section_tech_offset",
    "fieldtype": "Section Break",
-   "label": "Technical \u2014 Offset"
+   "label": "Technical — Offset"
   },
   {
    "fieldname": "full_sheet_size",
@@ -310,7 +312,7 @@
    "collapsible": 1,
    "fieldname": "section_tech_flexo",
    "fieldtype": "Section Break",
-   "label": "Technical \u2014 Flexo"
+   "label": "Technical — Flexo"
   },
   {
    "fieldname": "flexo_type",
@@ -470,6 +472,19 @@
    "fieldtype": "Link",
    "options": "Savinda Quotation Item",
    "description": "Select one quotation row. All rows with the same item name supply quantity pricing for this FG, including variants with different names."
+  },
+  {
+   "fieldname": "cut_sheet_size_2",
+   "fieldtype": "Data",
+   "label": "Cut Sheet Size 2",
+   "description": "Optional, inches (L x W). Enables full-sheet-first calculation.",
+   "depends_on": "eval:doc.department=='Offset'"
+  },
+  {
+   "fieldname": "no_of_cuts",
+   "fieldtype": "Int",
+   "label": "No of Cuts",
+   "depends_on": "eval:doc.department=='Offset'"
   }
  ],
  "links": [],

@@ -23,6 +23,8 @@
   "material_rate",
   "full_sheet_w",
   "cut_sheetw",
+  "cut_sheet_l_2",
+  "cut_sheet_w_2",
   "finishing",
   "section_break_nqdo",
   "no_of_cuts",
@@ -327,6 +329,20 @@
    "fieldtype": "Table MultiSelect",
    "label": "Finishing",
    "options": "cost breakdown finishings"
+  },
+  {
+   "fieldname": "cut_sheet_l_2",
+   "fieldtype": "Float",
+   "label": "Cut Sheet 2 Length (Inches)",
+   "non_negative": 1,
+   "depends_on": "eval:doc.pricing_type!='Flexo'"
+  },
+  {
+   "fieldname": "cut_sheet_w_2",
+   "fieldtype": "Float",
+   "label": "Cut Sheet 2 Width (Inches)",
+   "non_negative": 1,
+   "depends_on": "eval:doc.pricing_type!='Flexo'"
   }
  ],
  "grid_page_length": 50,

@@ -33,6 +33,14 @@ class TestBOMBuilderLibrary(unittest.TestCase):
 		for value in ['', '31', '31 x 0', '-31 x 43', '310 x 430 mm', '31 x 43 x 2', 'Set1-31x43']:
 			self.assertIsNone(bom_builder._library_sheet_size(value))
 
+	def test_second_library_cut_size_reaches_bom_calculation(self):
+		values = self.inputs(self.library(cut_sheet_size_2="31 x 20", no_of_ups=21, no_of_cuts=2))
+		self.assertEqual(values["cut_sheet_l_2"], 31)
+		self.assertEqual(values["cut_sheet_w_2"], 20)
+		result, seen = self.calculate_builder({"cut_sheet_l_2":31, "cut_sheet_w_2":20, "no_of_ups":21})
+		self.assertEqual(result["base_material_qty"], 298)
+		self.assertEqual(result["drivers"]["cut_sheet_l_2"], 31)
+
 	def test_optional_site_cuts_field_is_used_if_populated(self):
 		self.assertEqual(self.inputs(self.library(no_of_cuts=4)), {"no_of_cuts":4})
 

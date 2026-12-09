@@ -67,7 +67,7 @@ def _cb_fields(cb_name):
 	d = frappe.db.get_value(
 		"Calculation Breakdown", cb_name,
 		["pricing_type", "no_of_colors", "no_of_ups", "no_of_cuts",
-		 "full_sheet_l", "full_sheet_w", "cut_sheet_l", "cut_sheetw",
+		 "full_sheet_l", "full_sheet_w", "cut_sheet_l", "cut_sheetw", "cut_sheet_l_2", "cut_sheet_w_2",
 		 "full_sheet_qty", "cut_sheet_qty", "req_cut_sheets",
 		 "base_material", "custom_material_name", "item_qty", "carton_size", "ui_state"],
 		as_dict=True,

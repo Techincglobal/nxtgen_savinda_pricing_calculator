@@ -839,7 +839,7 @@ function show_add_calc_popup(frm, cdt, cdn, item_name) {
 					{ fieldtype: "Column Break" },
 					{ fieldtype: "Float", fieldname: "cut_sheet_w", label: "Cut Sheet 1 — W", reqd: 1 },
 					{ fieldtype: "Section Break", label: "Cut Sheet 2 (Optional, Inches)" },
-					{ fieldtype: "Float", fieldname: "cut_sheet_l_2", label: "Cut Sheet 2 — L", description: "Leave 0 if only one cut size." },
+					{ fieldtype: "Float", fieldname: "cut_sheet_l_2", label: "Cut Sheet 2 — L", description: "Optional. Two sizes use full-sheet-first calculation. Ups must be the total per full sheet." },
 					{ fieldtype: "Column Break" },
 					{ fieldtype: "Float", fieldname: "cut_sheet_w_2", label: "Cut Sheet 2 — W" },
 					{ fieldtype: "Section Break", label: "Cuts & Ups" },
@@ -1214,6 +1214,8 @@ function create_calc_breakdown_and_open(frm, cdt, cdn, item_name, ci, vals, pric
 		cbDoc.full_sheet_w = vals.full_sheet_w;
 		cbDoc.cut_sheet_l = vals.cut_sheet_l;
 		cbDoc.cut_sheetw = vals.cut_sheet_w;
+		cbDoc.cut_sheet_l_2 = vals.cut_sheet_l_2 || 0;
+		cbDoc.cut_sheet_w_2 = vals.cut_sheet_w_2 || 0;
 		cbDoc.no_of_cuts = vals.no_of_cuts;
 		cbDoc.no_of_ups = vals.no_of_ups;
 	}
@@ -1244,6 +1246,8 @@ function create_calc_breakdown_and_open(frm, cdt, cdn, item_name, ci, vals, pric
 		cbForm.full_sheet_w = parseFloat(vals.full_sheet_w) || 0;
 		cbForm.cut_sheet_l = parseFloat(vals.cut_sheet_l) || 0;
 		cbForm.cut_sheet_w = parseFloat(vals.cut_sheet_w) || 0;
+		cbForm.cut_sheet_l_2 = parseFloat(vals.cut_sheet_l_2) || 0;
+		cbForm.cut_sheet_w_2 = parseFloat(vals.cut_sheet_w_2) || 0;
 		cbForm.no_of_cuts = parseInt(vals.no_of_cuts) || 0;
 		cbForm.no_of_ups = parseInt(vals.no_of_ups) || 0;
 	}

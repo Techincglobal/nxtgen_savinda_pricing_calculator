@@ -65,7 +65,8 @@ def _library_bom_inputs(fg_item, pricing_type):
 			values["reel_width_mm"] = flt(pl.get("width_mm"))
 	else:
 		for source, targets in (("full_sheet_size", ("full_sheet_l", "full_sheet_w")),
-			("cut_sheet_size", ("cut_sheet_l", "cut_sheet_w"))):
+			("cut_sheet_size", ("cut_sheet_l", "cut_sheet_w")),
+			("cut_sheet_size_2", ("cut_sheet_l_2", "cut_sheet_w_2"))):
 			pair = _library_sheet_size(pl.get(source))
 			if pair:
 				values.update(zip(targets, pair))
@@ -110,6 +111,8 @@ def _bom_calc_field_values(fg_item, calculation_breakdown=None, overrides=None, 
 	d = jt_api._cb_fields(cb)
 	form = (json.loads(d.get("ui_state") or "{}") or {}).get("form") or {}
 	form = dict(form)
+	for key in ("cut_sheet_l_2", "cut_sheet_w_2"):
+		form.setdefault(key, flt(d.get(key)))
 	inputs = _library_bom_inputs(fg_item, d.get("pricing_type") or "Offset")
 	if isinstance(overrides, str):
 		overrides = json.loads(overrides or "{}")
@@ -146,7 +149,8 @@ def _bom_calc_field_values(fg_item, calculation_breakdown=None, overrides=None, 
 		"custom_no_of_colors": cint(d.get("no_of_colors")),
 		"custom_no_of_ups": no_ups,
 		"custom_no_of_cuts": no_cuts,
-		"custom_cut_sheet_ups": max(no_ups // no_cuts, 1) if no_ups else 0,
+		"custom_cut_sheet_ups": 0 if form.get("cut_sheet_l_2") and form.get("cut_sheet_w_2") else (max(no_ups // no_cuts, 1) if no_ups else 0),
+		"custom_cut_sheet_size_2": jt_api._size_str(form.get("cut_sheet_l_2"), form.get("cut_sheet_w_2")),
 		"custom_base_item_qty": flt(d.get("item_qty")),
 		"custom_full_sheet_size": jt_api._size_str(d.get("full_sheet_l"), d.get("full_sheet_w")),
 		"custom_cut_sheet_size": jt_api._size_str(d.get("cut_sheet_l"), d.get("cut_sheetw")),
@@ -493,6 +497,8 @@ def get_bom_data(calculation_breakdown, mfg_qty, fg_item="", overrides=None):
 		pass
 
 	form           = state.get("form", {}) or {}
+	for key in ("cut_sheet_l_2", "cut_sheet_w_2"):
+		form.setdefault(key, flt(cb.get(key)))
 	selected_specs = state.get("selected_specs", []) or []
 	# Precedence: explicit builder edits > library > original saved calculation.
 	form.update(_library_bom_inputs(fg_item, (form.get("pricing_type") or cb.pricing_type or "Offset").strip()))
@@ -519,6 +525,8 @@ def get_bom_data(calculation_breakdown, mfg_qty, fg_item="", overrides=None):
 	try:
 		calc_result = calculate(json.dumps(payload))
 	except Exception as e:
+		if form.get("cut_sheet_l_2") or form.get("cut_sheet_w_2"):
+			raise  # Never build an uneven-layout BOM from empty calculation results.
 		frappe.log_error(title="BOM Builder calc error", message=str(e))
 		calc_result = {}
 
@@ -838,6 +846,8 @@ def get_bom_data(calculation_breakdown, mfg_qty, fg_item="", overrides=None):
 			"full_sheet_w":      flt(form.get("full_sheet_w") or 0),
 			"cut_sheet_l":       flt(form.get("cut_sheet_l") or 0),
 			"cut_sheet_w":       flt(form.get("cut_sheet_w") or 0),
+			"cut_sheet_l_2": flt(form.get("cut_sheet_l_2")),
+			"cut_sheet_w_2": flt(form.get("cut_sheet_w_2")),
 			# flexo
 			"reel_width_mm":     flt(form.get("reel_width_mm") or 0),
 			"reel_length_m":     flt(form.get("reel_length_m") or 0),

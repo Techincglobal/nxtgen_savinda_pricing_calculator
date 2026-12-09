@@ -138,7 +138,7 @@ function oc_mount_app(el) {
 					profit_margin: 15, extra_prod_cost_pct: 10, tax_sscl: false, tax_vat: false, remarks: '',
 					// Offset-specific
 					full_sheet_l: 0, full_sheet_w: 0,
-					cut_sheet_l: 0, cut_sheet_w: 0,
+					cut_sheet_l: 0, cut_sheet_w: 0, cut_sheet_l_2: 0, cut_sheet_w_2: 0,
 					no_of_cuts: 2, no_of_ups: 4,
 					// Flexo-specific
 					reel_width_mm: 0,
@@ -1955,6 +1955,14 @@ function oc_mount_app(el) {
             </div>
           </div>
         </div>
+        <div class="oc-field">
+          <label class="oc-lbl">Cut Sheet Size 2 — L × W (optional)</label>
+          <div class="oc-2col-inner">
+            <input v-model.number="form.cut_sheet_l_2" type="number" min="0" class="oc-inp" placeholder="L" @change="scheduleCalc" />
+            <input v-model.number="form.cut_sheet_w_2" type="number" min="0" class="oc-inp" placeholder="W" @change="scheduleCalc" />
+          </div>
+          <small v-if="form.cut_sheet_l_2 && form.cut_sheet_w_2">Full Sheet First: enter total ups per full sheet. Counts include both cut sizes.</small>
+        </div>
         <div class="oc-3col">
           <div class="oc-field"><label class="oc-lbl">No of Cuts</label><input v-model.number="form.no_of_cuts" type="number" min="1" class="oc-inp" @change="scheduleCalc" /></div>
           <div class="oc-field"><label class="oc-lbl">No of Ups</label><input v-model.number="form.no_of_ups" type="number" min="1" class="oc-inp" @change="scheduleCalc" /></div>
@@ -2328,14 +2336,14 @@ function oc_mount_app(el) {
           <span class="oc-collapse-chevron">{{ sheetExpanded ? '▴' : '▾' }}</span>
         </div>
         <div v-show="sheetExpanded" class="oc-kv-grid" style="margin-top:8px">
-          <div class="oc-kv"><span class="k">Cut Sheet Ups</span><span class="v">{{ calc.sheet.cut_sheet_ups }}</span></div>
+          <div class="oc-kv"><span class="k">{{ calc.sheet.sheet_calculation_method === "Full Sheet First" ? "Average Ups per Cut" : "Cut Sheet Ups" }}</span><span class="v">{{ calc.sheet.cut_sheet_ups }}</span></div>
           <div class="oc-kv"><span class="k">Cut Sheet Qty</span><span class="v">{{ fmtNum(calc.sheet.cut_sheet_qty) }}</span></div>
           <div class="oc-kv"><span class="k">Wastage <span class="oc-calc-tag">{{ isReqManual('wastage') ? 'manual' : 'auto' }}</span></span><span class="v">
             <input type="number" min="0" step="1" style="width:90px;text-align:right;padding:2px 6px;border:1px solid #d1d5db;border-radius:4px"
                    :value="reqDisplay('wastage')" @input="setReq('wastage', $event.target.value)" @change="scheduleCalc" :disabled="viewOnly" />
             <a v-if="isReqManual('wastage') && !viewOnly" href="#" @click.prevent="clearReq('wastage')" title="Reset to auto" style="margin-left:5px;color:#ef4444;font-weight:700;text-decoration:none">×</a>
           </span></div>
-          <div class="oc-kv"><span class="k">Req. Cut Sheets</span><span class="v">{{ fmtNum(calc.sheet.req_cut_sheets) }}</span></div>
+          <div class="oc-kv"><span class="k">{{ calc.sheet.sheet_calculation_method === "Full Sheet First" ? "Total Cut Sheets (incl. wastage)" : "Req. Cut Sheets" }}</span><span class="v">{{ fmtNum(calc.sheet.req_cut_sheets) }}</span></div>
           <div class="oc-kv"><span class="k">Full Sheet Qty</span><span class="v oc-v-blue">{{ fmtNum(calc.sheet.full_sheet_qty) }}</span></div>
         </div>
       </div>
