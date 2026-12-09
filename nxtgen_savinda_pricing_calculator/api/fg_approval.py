@@ -89,7 +89,8 @@ def bundle_component_source(cost_item):
 def _insert_bundle_component(item, cost_item, customer_ref, overrides, source):
 	from frappe.model.workflow import get_workflow_name
 	from nxtgen_savinda_pricing_calculator.api.manufacturing import _upsert_product_library
-	frappe.get_doc("Cost Sheet", source).check_permission("write")
+	from nxtgen_savinda_pricing_calculator.api.quotation_bundle_fg import require_bundle_write
+	require_bundle_write(frappe.get_doc("Cost Sheet", source))
 	frappe.has_permission("Item", "create", throw=True)
 	values = {"disabled": 0}
 	workflow = get_workflow_name("Item")

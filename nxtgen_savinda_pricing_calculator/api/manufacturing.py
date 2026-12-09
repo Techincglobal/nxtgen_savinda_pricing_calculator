@@ -353,7 +353,8 @@ def create_fg_item(item_name, description, item_group, department, stock_uom="No
 	if costing_bundle:
 		from nxtgen_savinda_pricing_calculator.api.costing_bundle import validate_bundle
 		bundle = frappe.get_doc("Cost Sheet", costing_bundle)
-		bundle.check_permission("write")
+		from nxtgen_savinda_pricing_calculator.api.quotation_bundle_fg import require_bundle_write
+		require_bundle_write(bundle)
 		frappe.has_permission("Item", "create", throw=True)
 		validate_bundle(bundle)
 		if not bundle.get("custom_quote_as_bundle") or bundle.docstatus != 1 or cost_item:

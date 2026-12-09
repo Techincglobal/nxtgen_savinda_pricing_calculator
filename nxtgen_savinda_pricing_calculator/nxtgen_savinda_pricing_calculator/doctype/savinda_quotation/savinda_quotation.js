@@ -166,10 +166,10 @@ frappe.ui.form.on("Savinda Quotation", {
 		// built for an NPD sample before the quotation is Won.
 		if (!frm.is_new() && frm.doc.docstatus !== 2) {
 			var fg_button = frm.add_custom_button(__("Create / Link FG Items"), function () {
-				if (_all_quotation_rows_have_fg(frm)) return;
+				if (_all_quotation_rows_have_fg(frm) && !(frm.doc.items || []).some(r => r.custom_costing_bundle)) return;
 				_show_create_fg_dialog(frm);
 			}, __("Manufacturing"));
-			if (_all_quotation_rows_have_fg(frm)) {
+			if (_all_quotation_rows_have_fg(frm) && !is_combined) {
 				fg_button.prop("disabled", true).addClass("disabled")
 					.attr("aria-disabled", "true").attr("title", __("All quotation items already have an FG linked."));
 			}
@@ -798,14 +798,11 @@ async function _show_create_fg_dialog(frm) {
 	if (frm.is_dirty()) {
 		await frm.save(frm.doc.docstatus === 1 ? "Update" : "Save");
 	}
-	if (_all_quotation_rows_have_fg(frm)) return;
+	if (_all_quotation_rows_have_fg(frm) && !(frm.doc.items || []).some(r => r.custom_costing_bundle)) return;
 	var bundle_row = (frm.doc.items || []).find(function (row) {return row.custom_costing_bundle;});
 	if (bundle_row) {
-		if (!bundle_row.finish_good) {
-			frappe.msgprint(__("Create the assembled FG using Bundle → Create / Open Bundle FG on the Cost Sheet. Create component FGs there using the existing Create FG Items action."));
-			frappe.set_route("Form", "Cost Sheet", bundle_row.custom_costing_bundle);
-		}
-		return;
+        await _show_bundle_fg_dialog(frm, bundle_row);
+        return;
 	}
 	// Build a unique product list by quotation item name, not Cost Item. A Cost Item
 	// is deliberately duplicated for each quantity tier, but those tiers are one
@@ -1394,4 +1391,64 @@ function _recalculate_quotation_margin(frm) {
 	});
 	const margin = margins.length ? Number(Math.min(...margins).toFixed(9)) : 0;
 	if (flt_v(frm.doc.profit_margin) !== margin) return frm.set_value("profit_margin", margin);
+}
+
+// Bundle-specific flow: authorize through the quotation; never open the Cost Sheet.
+async function _show_bundle_fg_dialog(frm, row) {
+    const api = "nxtgen_savinda_pricing_calculator.api.quotation_bundle_fg.";
+    const response = await frappe.call({method: api + "preview", args: {
+        quotation: frm.doc.name, quotation_item: row.name
+    }, freeze: true, freeze_message: __("Loading bundle FG details...")});
+    const data = response.message;
+    if (!data) return;
+    const entries = data.entries || [];
+    async function open(index) {
+        if (index >= entries.length) {
+            await frm.reload_doc();
+            frappe.show_alert({message: __("Bundle FG links refreshed. Components are active; new assembled FGs follow the normal approval process."), indicator: "green"});
+            return;
+        }
+        const entry = entries[index], defaults = entry.defaults || {};
+        if (entry.fg_item) { return open(index + 1); }
+        const fields = [
+            {fieldtype: "HTML", options: "<p>" + frappe.utils.escape_html(entry.kind + ": " + (defaults.item_name || "")) + "</p>"},
+            {fieldtype: "Link", fieldname: "existing_item", options: "Item", label: __("Link Existing Item (optional)"), description: __("The item must belong to this bundle or component Cost Item.")},
+            {fieldtype: "Data", fieldname: "item_name", label: __("Item Name"), mandatory_depends_on: "eval:!doc.existing_item", default: defaults.item_name},
+            {fieldtype: "Small Text", fieldname: "description", label: __("Description"), default: defaults.item_name},
+            {fieldtype: "Link", fieldname: "item_group", options: "Item Group", label: __("Item Group"), mandatory_depends_on: "eval:!doc.existing_item", default: defaults.item_group},
+            {fieldtype: "Column Break"},
+            {fieldtype: "Link", fieldname: "department", options: "Department", label: __("Department"), mandatory_depends_on: "eval:!doc.existing_item", default: defaults.department},
+            {fieldtype: "Link", fieldname: "stock_uom", options: "UOM", label: __("UOM"), mandatory_depends_on: "eval:!doc.existing_item", default: defaults.stock_uom || "Nos"},
+            {fieldtype: "Section Break", label: __("Product Library Details")},
+            ...nxtgen_pl.fields(data.pl_fields || [], data.is_flexo, "", defaults).map(f => {
+                if (f.fieldname === "pl_artwork_no") {
+                    f.reqd = 0;
+                    f.mandatory_depends_on = "eval:!doc.existing_item";
+                }
+                return f;
+            })
+        ];
+        const dialog = new frappe.ui.Dialog({title: __("Create FG — {0} of {1}", [index + 1, entries.length]),
+            size: "extra-large", fields: fields, primary_action_label: __("Create & Next"),
+            secondary_action_label: __("Skip"), secondary_action: () => {dialog.hide(); open(index + 1);},
+            primary_action: async values => {
+                dialog.disable_primary_action();
+                try {
+                    values.pl_overrides = nxtgen_pl.overrides(data.pl_fields || [], values, "");
+                    const r = await frappe.call({method: api + "create", args: {
+                        quotation: frm.doc.name, quotation_item: row.name, entry_key: entry.key,
+                        values: JSON.stringify(values)
+                    }, freeze: true, freeze_message: __("Creating FG item...")});
+                    if (!r.message) return;
+                    entry.fg_item = r.message.item_code;
+                    dialog.hide();
+                    await frm.reload_doc();
+                    frappe.show_alert({message: __("FG linked: {0}", [entry.fg_item]), indicator: "green"});
+                    await open(index + 1);
+                } finally { dialog.enable_primary_action(); }
+            }
+        });
+        dialog.show();
+    }
+    await open(0);
 }
