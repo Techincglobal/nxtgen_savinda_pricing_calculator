@@ -882,11 +882,15 @@ function show_add_calc_popup(frm, cdt, cdn, item_name) {
 
 			frappe.call({
 				method: "nxtgen_savinda_pricing_calculator.api.offset_calculator.get_inquiry_material_guidance",
-				args: {cost_sheet: frm.doc.name},
+				args: {cost_sheet: frm.doc.name, cost_item: item_name},
 				callback: function (r) {
 					var info = r.message || {}, escape = frappe.utils.escape_html;
+                    // Async defaults must not overwrite choices made while the request was loading.
+                    if (info.base_material && !d.get_value("base_material") && d.get_value("material_type") === "Existing") d.set_value("base_material", info.base_material);
+                    if (info.component && d.get_value("no_of_colors") === (ci.colour || 0)) d.set_value("no_of_colors", info.colour);
 					d.fields_dict.inquiry_material_guidance.$wrapper.html(
 						"<div class='alert alert-info'><b>Inquiry material reference</b><br>TIEP status: " + escape(info.tiep || "Not specified")
+						+ (info.component ? "<br>Component: " + escape(info.component) + " — Colors: " + escape(String(info.colour)) : "")
 						+ "<br>Board / Paper: " + escape((info.materials || []).join(" / ") || "Not specified")
 						+ "<br><small>Reference only — select the appropriate Base Material below.</small></div>");
 				}
@@ -1458,12 +1462,14 @@ function _cs_inquiry_combined_costing(frm) {
 				var data = r.message;
 				var d = new frappe.ui.Dialog({title: __("Create Combined Costing"), size: "extra-large", fields: [
 					{fieldname: "components", fieldtype: "Table", label: __("Components — remove any rows you do not need"), cannot_add_rows: true,
-						data: data.components.map(function (p) {return {source_key: p.key, component: p.name, qty: p.qty, finishing: p.finishings.join(", ")};}),
+						data: data.components.map(function (p) {return {source_key: p.key, component: p.name, qty: p.qty, material: p.material || p.base_material || "", colour: p.colour, finishing: p.finishings.join(", ")};}),
 						fields: [
 							{fieldname: "source_key", fieldtype: "Data", hidden: 1},
 							{fieldname: "component", fieldtype: "Data", label: __("Component"), in_list_view: 1, reqd: 1, columns: 3},
 							{fieldname: "qty", fieldtype: "Float", label: __("Component Qty"), in_list_view: 1, read_only: 1, columns: 2},
-							{fieldname: "finishing", fieldtype: "Data", label: __("Selected Finishings"), in_list_view: 1, read_only: 1, columns: 5},
+							{fieldname: "material", fieldtype: "Data", label: __("Material"), in_list_view: 1, read_only: 1, columns: 2},
+                            {fieldname: "colour", fieldtype: "Int", label: __("Colors"), in_list_view: 1, read_only: 1, columns: 1},
+                            {fieldname: "finishing", fieldtype: "Data", label: __("Selected Finishings"), in_list_view: 1, read_only: 1, columns: 2},
 						]},
 					{fieldtype: "HTML", options: "<p>" + __("Populates pricing-list items and their own finishings only. No Calculation Breakdowns are created. Use each item's normal Add Calculation dialog to set materials, sheet sizes, cuts and ups. Bundle quotation settings remain unchanged.") + "</p>"},
 				], primary_action_label: __("Create Components"), primary_action: function (values) {

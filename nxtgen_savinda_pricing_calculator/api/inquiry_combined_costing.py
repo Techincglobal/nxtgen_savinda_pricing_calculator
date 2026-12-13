@@ -37,8 +37,8 @@ def inquiry_components(opp, source):
 		qty = _positive(book_qty * pages if book else row.get("quantity"), f"{name}: Component quantity")
 		parts.append({
 			"key": row.name, "name": name.strip(), "qty": qty, "no_of_pages": pages,
-			"colour": cint(row.get("colour")) if book else cint(opp.get("custom_colour")),
-			"material": row.get("material") if book else "",
+			"colour": cint(row.get("colour")) if book else cint(row.get("custom_no_of_colors") if row.get("custom_no_of_colors") not in (None, "") else opp.get("custom_colour")),
+			"material": row.get("material") or "",
 			"base_material": row.get("custom_item") if not book else "",
 			"dimensions": row.get("dimensions") or opp.get("custom_dimensions") or "",
 			"remarks": row.get("remarks") or "", "finishings": selected,

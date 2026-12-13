@@ -2577,7 +2577,7 @@ def delete_calc_variant(cost_item, cost_sheet=None):
 
 
 @frappe.whitelist()
-def get_inquiry_material_guidance(cost_sheet=None, calculation_breakdown=None):
+def get_inquiry_material_guidance(cost_sheet=None, calculation_breakdown=None, cost_item=None):
     """Read-only source guidance; never selects or replaces costing material."""
     if not cost_sheet and calculation_breakdown:
         calculation = frappe.get_doc("Calculation Breakdown", calculation_breakdown)
@@ -2598,6 +2598,42 @@ def get_inquiry_material_guidance(cost_sheet=None, calculation_breakdown=None):
     inquiry.check_permission("read")
     result["tiep"] = result["tiep"] or inquiry.get("custom_tiep") or ""
     result["vat_status"] = result["vat_status"] or inquiry.get("custom_vat_status") or ""
+    # Identify the exact Cost Item through its saved calculation/table links.
+    members = {r.item for r in sheet.get("pricing_list") or [] if r.item}
+    if calculation_breakdown and not cost_item:
+        calculation = frappe.get_doc("Calculation Breakdown", calculation_breakdown)
+        calculation.check_permission("read")
+        linked = frappe.get_all("Cost Item Calculation", filters={"calculation_breakdown": calculation_breakdown}, pluck="parent")
+        matches = members.intersection(linked)
+        if len(matches) == 1:
+            cost_item = next(iter(matches))
+    if cost_item:
+        if cost_item not in members:
+            frappe.throw(frappe._("The Cost Item does not belong to this Cost Sheet."))
+        ci = frappe.get_doc("cost Item", cost_item)
+        ci.check_permission("read")
+        key = ci.get("inquiry_component_key") or ""
+        if key:
+            source, _, row_name = key.partition(":")
+            table = "custom_pages" if source == "Book" else "custom_gift_box_types"
+            component = next((r for r in inquiry.get(table) or [] if r.name == row_name or r.get("row_key") == row_name), None)
+            material = (component.get("material") if component else None) or ci.get("material") or ""
+            colour = component.get("colour" if source == "Book" else "custom_no_of_colors") if component else None
+            result.update(component=ci.get("page_type") or ci.get("cost_item_name") or cost_item,
+                colour=cint(ci.get("colour") if colour in (None, "") else colour), materials=[material] if material else [])
+            base = component.get("custom_item") if component else None
+            if not base and material:
+                base = frappe.db.get_value("Boards and Papers", material, "item")
+                if not base and frappe.db.exists("Item", material):
+                    base = material
+            if base:
+                item = frappe.db.get_value("Item", base, ["disabled", "has_variants", "item_group"], as_dict=True)
+                from erpnext.setup.doctype.item_group.item_group import get_child_item_groups
+                groups = get_child_item_groups("Raw Material") if frappe.db.exists("Item Group", "Raw Material") else []
+                if item and not item.disabled and not item.has_variants and item.item_group in groups + ["Raw Material"] and frappe.has_permission("Item", "read", doc=base):
+                    result["base_material"] = base
+            if result["materials"]:
+                return result
     for field in ("custom_board", "custom_paper"):
         value = inquiry.get(field)
         if value:

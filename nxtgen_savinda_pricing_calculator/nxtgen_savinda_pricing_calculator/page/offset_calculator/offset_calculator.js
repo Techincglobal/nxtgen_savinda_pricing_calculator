@@ -1874,6 +1874,7 @@ function oc_mount_app(el) {
         </div>
       <div class="oc-hint" style="margin:8px 0;padding:8px;background:#f0f4ff">
         <strong>Tax Type (BOI/TIEP):</strong> {{ inquiryGuidance.tiep || 'Not specified' }}
+        <div v-if="inquiryGuidance.component"><strong>Component:</strong> {{ inquiryGuidance.component }} — <strong>Inquiry Colors:</strong> {{ inquiryGuidance.colour }}</div>
         <div><strong>VAT Status:</strong> {{ inquiryGuidance.vat_status || 'Not specified' }}</div>
         <div v-if="inquiryGuidance.materials.length"><strong>Inquiry board / paper:</strong> {{ inquiryGuidance.materials.join(' / ') }}</div>
       </div>

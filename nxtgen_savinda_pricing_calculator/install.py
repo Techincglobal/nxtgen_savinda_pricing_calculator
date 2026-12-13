@@ -713,6 +713,9 @@ def _retire_sales_order_npd_workflow():
 def _custom_field_definitions():
 	"""Schema owned by this app; shared by installation, upgrades and verification."""
 	return {
+		"Gift Box Types": [
+			{"fieldname": "custom_no_of_colors", "label": "No. of Colors", "fieldtype": "Int", "insert_after": "quantity", "in_list_view": 1, "non_negative": 1, "description": "0 means unprinted."},
+		],
 		"Stock Entry": [
 			{"fieldname": "custom_npd_request", "label": "NPD Request", "fieldtype": "Link", "options": "NPD Request", "insert_after": "work_order", "read_only": 1, "no_copy": 1, "in_standard_filter": 1},
 		],

@@ -120,3 +120,11 @@ class TestInquiryCombinedCosting(unittest.TestCase):
 			self.assertIn("Existing costing is never replaced", reject.call_args.args[0])
 		cs.append.assert_not_called()
 		cs.save.assert_not_called()
+
+	def test_box_material_and_zero_colours_are_component_specific(self):
+		opp = self.opportunity()
+		opp.custom_gift_box_types[0].update(material="Lid Board", custom_no_of_colors=0)
+		opp.custom_gift_box_types[1].update(material="Tray Board", custom_no_of_colors=2)
+		parts = api.inquiry_components(opp, "Gift Box")
+		self.assertEqual([p["material"] for p in parts[:2]], ["Lid Board", "Tray Board"])
+		self.assertEqual([p["colour"] for p in parts], [0, 2, 6])
