@@ -34,6 +34,9 @@
   "no_of_colors",
   "section_break_nnbr",
   "item_qty",
+  "custom_quantity_type",
+  "custom_min_qty",
+  "custom_max_qty",
   "column_break_dgqi",
   "section_break_yczn",
   "cut_sheet_ups",
@@ -343,6 +346,27 @@
    "label": "Cut Sheet 2 Width (Inches)",
    "non_negative": 1,
    "depends_on": "eval:doc.pricing_type!='Flexo'"
+  },
+  {
+   "fieldname": "custom_quantity_type",
+   "label": "Quantity Type",
+   "fieldtype": "Select",
+   "options": "\nExact\nRange",
+   "read_only": 1
+  },
+  {
+   "fieldname": "custom_min_qty",
+   "label": "Requested Minimum Qty",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
+   "read_only": 1
+  },
+  {
+   "fieldname": "custom_max_qty",
+   "label": "Requested Maximum Qty",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,

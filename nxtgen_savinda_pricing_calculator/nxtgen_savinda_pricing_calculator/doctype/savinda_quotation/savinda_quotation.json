@@ -45,7 +45,8 @@
   "workflow_state",
   "lost_reasons",
   "order_lost_reason",
-  "amended_from"
+  "amended_from",
+  "custom_range_price_basis"
  ],
  "fields": [
   {
@@ -269,7 +270,7 @@
    "fieldtype": "Float",
    "label": "Profit Margin",
    "read_only": 1,
-   "description": "Lowest selling margin across items: (Selling Price LKR - Unit Cost LKR) / Selling Price LKR \u00d7 100. This is margin on selling price, not markup on cost."
+   "description": "Lowest selling margin across items: (Selling Price LKR - Unit Cost LKR) / Selling Price LKR × 100. This is margin on selling price, not markup on cost."
   },
   {
    "allow_on_submit": 1,
@@ -316,6 +317,14 @@
    "label": "VAT Status",
    "fieldtype": "Select",
    "options": "\nVAT\nNon VAT\nExcepted",
+   "read_only": 1
+  },
+  {
+   "fieldname": "custom_range_price_basis",
+   "label": "Quantity Range Price Basis",
+   "fieldtype": "Select",
+   "options": "\nIndicative",
+   "description": "Range rates are indicative, based on the exact costing quantity.",
    "read_only": 1
   }
  ],

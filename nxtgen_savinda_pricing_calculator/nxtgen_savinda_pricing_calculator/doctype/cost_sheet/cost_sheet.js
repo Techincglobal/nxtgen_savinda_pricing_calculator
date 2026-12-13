@@ -891,7 +891,8 @@ function show_add_calc_popup(frm, cdt, cdn, item_name) {
 					d.fields_dict.inquiry_material_guidance.$wrapper.html(
 						"<div class='alert alert-info'><b>Inquiry material reference</b><br>TIEP status: " + escape(info.tiep || "Not specified")
 						+ (info.component ? "<br>Component: " + escape(info.component) + " — Colors: " + escape(String(info.colour)) : "")
-						+ "<br>Board / Paper: " + escape((info.materials || []).join(" / ") || "Not specified")
+						+ (info.custom_quantity_type === "Range" ? "<br>Requested Qty: " + escape(String(info.custom_min_qty)) + "–" + escape(String(info.custom_max_qty)) + ". Enter the exact costing quantity below." : "")
+                        + "<br>Board / Paper: " + escape((info.materials || []).join(" / ") || "Not specified")
 						+ "<br><small>Reference only — select the appropriate Base Material below.</small></div>");
 				}
 			});
@@ -1255,6 +1256,7 @@ function create_calc_breakdown_and_open(frm, cdt, cdn, item_name, ci, vals, pric
 		cbForm.no_of_cuts = parseInt(vals.no_of_cuts) || 0;
 		cbForm.no_of_ups = parseInt(vals.no_of_ups) || 0;
 	}
+	["custom_quantity_type", "custom_min_qty", "custom_max_qty"].forEach(key => { cbDoc[key] = ci[key]; cbForm[key] = ci[key]; });
 	var cbState = { form: cbForm, selected_specs: [], machine_spec: null, calc_result: null };
 	if (ci.inquiry_component_key) {
 		var component_finishings = (ci.inquiry_finishings || []).map(function (row) {return row.finishing;}).filter(Boolean);
@@ -1462,11 +1464,12 @@ function _cs_inquiry_combined_costing(frm) {
 				var data = r.message;
 				var d = new frappe.ui.Dialog({title: __("Create Combined Costing"), size: "extra-large", fields: [
 					{fieldname: "components", fieldtype: "Table", label: __("Components — remove any rows you do not need"), cannot_add_rows: true,
-						data: data.components.map(function (p) {return {source_key: p.key, component: p.name, qty: p.qty, material: p.material || p.base_material || "", colour: p.colour, finishing: p.finishings.join(", ")};}),
+						data: data.components.map(function (p) {return {source_key: p.key, component: p.name, qty: p.custom_quantity_type === "Range" ? 0 : p.qty, requested_range: p.custom_quantity_type === "Range" ? p.custom_min_qty + "–" + p.custom_max_qty : "", material: p.material || p.base_material || "", colour: p.colour, finishing: p.finishings.join(", ")};}),
 						fields: [
 							{fieldname: "source_key", fieldtype: "Data", hidden: 1},
 							{fieldname: "component", fieldtype: "Data", label: __("Component"), in_list_view: 1, reqd: 1, columns: 3},
-							{fieldname: "qty", fieldtype: "Float", label: __("Component Qty"), in_list_view: 1, read_only: 1, columns: 2},
+							{fieldname: "requested_range", fieldtype: "Data", label: __("Requested Range"), in_list_view: 1, read_only: 1},
+                            {fieldname: "qty", fieldtype: "Float", label: __("Exact Costing Qty"), in_list_view: 1, reqd: 1, columns: 2},
 							{fieldname: "material", fieldtype: "Data", label: __("Material"), in_list_view: 1, read_only: 1, columns: 2},
                             {fieldname: "colour", fieldtype: "Int", label: __("Colors"), in_list_view: 1, read_only: 1, columns: 1},
                             {fieldname: "finishing", fieldtype: "Data", label: __("Selected Finishings"), in_list_view: 1, read_only: 1, columns: 2},
@@ -1478,6 +1481,7 @@ function _cs_inquiry_combined_costing(frm) {
 						cost_sheet: frm.doc.name, source: choice.source,
 						component_keys: JSON.stringify((values.components || []).map(function (p) {return p.source_key;})),
 						component_names: JSON.stringify(Object.fromEntries((values.components || []).map(function (p) {return [p.source_key, p.component];}))),
+                        component_quantities: JSON.stringify(Object.fromEntries((values.components || []).map(p => [p.source_key, p.qty]))),
 					}, freeze: true, freeze_message: __("Creating combined costing…"),
 					callback: function (result) {
 						if (!result.message) return;

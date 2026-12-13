@@ -617,7 +617,9 @@ def get_quotation_fg_items(quotation):
 	for row in doc.items:
 		if row.cost_item and row.cost_item not in ci_info:
 			ci_info[row.cost_item] = {
-				"qty":  flt(row.qty),
+				"qty":  0 if row.get("custom_quantity_type") == "Range" else flt(row.qty),
+                "quotation_item": row.name,
+                "requested_range": (str(row.get("custom_min_qty")) + "–" + str(row.get("custom_max_qty"))) if row.get("custom_quantity_type") == "Range" else "",
 				# Company-base (LKR) rate — the Sales Order divides it by conversion_rate.
 				"rate": flt(row.base_selling_price) or flt(row.selling_price),
 				"cb":   row.calculation_breakdown or "",
@@ -626,7 +628,9 @@ def get_quotation_fg_items(quotation):
 			fg = {
 				"item_code":             row.finish_good,
 				"item_name":             frappe.db.get_value("Item", row.finish_good, "item_name") or row.finish_good,
-				"qty":                   flt(row.qty),
+				"qty":                   0 if row.get("custom_quantity_type") == "Range" else flt(row.qty),
+				"quotation_item": row.name,
+				"requested_range": (str(row.get("custom_min_qty")) + "–" + str(row.get("custom_max_qty"))) if row.get("custom_quantity_type") == "Range" else "",
 				"rate":                  flt(row.base_selling_price) or flt(row.selling_price),
 				"cost_item":             row.cost_item or "",
 				"calculation_breakdown": row.calculation_breakdown or "",
@@ -647,6 +651,8 @@ def get_quotation_fg_items(quotation):
 				"item_code":             it.name,
 				"item_name":             it.item_name or it.name,
 				"qty":                   info.get("qty", 0),
+                "quotation_item": info.get("quotation_item", ""),
+                "requested_range": info.get("requested_range", ""),
 				"rate":                  info.get("rate", 0),
 				"cost_item":             it.custom_cost_item,
 				"calculation_breakdown": info.get("cb", ""),

@@ -61,7 +61,7 @@
     <thead><tr><th>ITEM DESCRIPTION</th><th class="right">UNITS</th><th class="right">{{ price_basis.label | upper | e }}</th></tr></thead>
     <tbody>{% for row in combined.rows %}<tr>
       <td>{{ title | e if loop.first else '' }}</td>
-      <td class="right">{{ '{:,.0f}'.format(row.qty or 0) }}</td>
+      <td class="right">{% if row.custom_quantity_type == 'Range' %}{{ '{:,.0f}'.format(row.custom_min_qty) }}–{{ '{:,.0f}'.format(row.custom_max_qty) }}<br><small>Indicative rate based on {{ '{:,.0f}'.format(row.qty) }} Nos.<br>Price subject to confirmation of final quantity.</small>{% else %}{{ '{:,.0f}'.format(row.qty or 0) }}{% endif %}</td>
       <td class="right">{{ get_quotation_print_rate(doc, row) }}</td>
     </tr>{% endfor %}</tbody>
   </table>

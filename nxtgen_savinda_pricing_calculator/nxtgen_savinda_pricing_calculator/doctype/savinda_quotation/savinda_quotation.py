@@ -125,6 +125,8 @@ class SavindaQuotation(Document):
 					self.set(field, value)
 
 	def validate(self):
+		from nxtgen_savinda_pricing_calculator.api.quantity_range import quotation_validate
+		quotation_validate(self)
 		from nxtgen_savinda_pricing_calculator.api.tax_status import fill_tax_status
 		fill_tax_status(self)
 

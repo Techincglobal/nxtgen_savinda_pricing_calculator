@@ -1178,6 +1178,7 @@ function _render_so_dialog(frm, fg_list, order_type) {
 			item_code: it.item_code,
 			item_name: it.item_name,
 			qty: flt_v(it.qty),
+            requested_range: it.requested_range || "",
 			rate: flt_v(it.rate),
 		};
 	});
@@ -1222,7 +1223,8 @@ function _render_so_dialog(frm, fg_list, order_type) {
 					{ fieldtype: "Check", fieldname: "include", label: "Book", in_list_view: 1, columns: 1, default: 1 },
 					{ fieldtype: "Data", fieldname: "item_code", label: "FG Item", in_list_view: 1, read_only: 1, columns: 3 },
 					{ fieldtype: "Data", fieldname: "item_name", label: "Name", in_list_view: 1, read_only: 1, columns: 4 },
-					{ fieldtype: "Float", fieldname: "qty", label: "Qty", in_list_view: 1, columns: 2 },
+					{ fieldtype: "Data", fieldname: "requested_range", label: "Requested Range", in_list_view: 1, read_only: 1 },
+                    { fieldtype: "Float", fieldname: "qty", label: "Confirmed Qty", in_list_view: 1, columns: 2 },
 					{ fieldtype: "Currency", fieldname: "rate", label: "Rate (LKR)", in_list_view: 1, columns: 2 },
 				],
 			},
@@ -1234,6 +1236,7 @@ function _render_so_dialog(frm, fg_list, order_type) {
 				frappe.msgprint({ message: "Tick at least one FG item to book.", indicator: "orange" });
 				return;
 			}
+			if (rows.some(x => !(flt_v(x.qty) > 0))) { frappe.msgprint(__("Enter the confirmed exact quantity for each selected FG.")); return; }
 			d.hide();
 			// Quotation currency + rate (LKR per 1 unit). Costing rates are in base LKR,
 			// so the SO line rate = base rate / conversion_rate (in the quotation currency).
@@ -1248,6 +1251,7 @@ function _render_so_dialog(frm, fg_list, order_type) {
 					qty: flt_v(x.qty) || 1,
 					// No rate here — the qty Pricing Rules price each line automatically (see below).
 					delivery_date: vals.delivery_date,
+					custom_savinda_quotation_item: pk.quotation_item || "",
 					custom_packing_type: pk.custom_packing_type || "",
 					custom_winding_direction: pk.custom_winding_direction || "",
 					custom_pcs_per_role: pk.custom_pcs_per_role || 0,

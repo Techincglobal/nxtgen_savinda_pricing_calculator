@@ -34,9 +34,16 @@ def inquiry_components(opp, source):
 		name = (row.get("description") or row.get("page_type" if book else "type") or "").strip()
 		name = name or f"Component {row.idx}"
 		pages = _positive(row.get("no_of_pages"), f"{name}: Number of pages") if book else 0
-		qty = _positive(book_qty * pages if book else row.get("quantity"), f"{name}: Component quantity")
+		from nxtgen_savinda_pricing_calculator.api.quantity_range import is_range, validate_range, FIELDS
+		range_source = row if is_range(row) else opp
+		range_values = {key: range_source.get(key) for key in FIELDS} if is_range(range_source) else {}
+		if range_values and book and range_source is opp:
+			for key in ("custom_min_qty", "custom_max_qty"):
+				range_values[key] = flt(range_values[key]) * pages
+		validate_range(range_values, label=name)
+		qty = flt(range_values.get("custom_min_qty")) if range_values else _positive(book_qty * pages if book else row.get("quantity"), f"{name}: Component quantity")
 		parts.append({
-			"key": row.name, "name": name.strip(), "qty": qty, "no_of_pages": pages,
+			**range_values, "key": row.name, "name": name.strip(), "qty": qty, "no_of_pages": pages,
 			"colour": cint(row.get("colour")) if book else cint(row.get("custom_no_of_colors") if row.get("custom_no_of_colors") not in (None, "") else opp.get("custom_colour")),
 			"material": row.get("material") or "",
 			"base_material": row.get("custom_item") if not book else "",
@@ -61,7 +68,7 @@ def preview(cost_sheet, source="Gift Box"):
 
 
 @frappe.whitelist()
-def create(cost_sheet, source, component_keys, component_names=None):
+def create(cost_sheet, source, component_keys, component_names=None, component_quantities=None):
 	"""Populate pricing items only; users create calculations through the normal dialog."""
 	cs = frappe.get_doc("Cost Sheet", cost_sheet, for_update=True)
 	cs.check_permission("write")
@@ -86,6 +93,14 @@ def create(cost_sheet, source, component_keys, component_names=None):
 		if not isinstance(name, str) or not name.strip():
 			frappe.throw(frappe._("Enter a component name for each selected row."))
 		parts[key]["name"] = name.strip()
+	quantities = frappe.parse_json(component_quantities) if component_quantities is not None else {}
+	if not isinstance(quantities, dict) or any(k not in keys for k in quantities):
+		frappe.throw("Invalid component quantities.")
+	from nxtgen_savinda_pricing_calculator.api.quantity_range import is_range, validate_range, FIELDS
+	for key in keys:
+		if is_range(parts[key]):
+			validate_range(parts[key], quantities.get(key), parts[key]["name"])
+			parts[key]["qty"] = flt(quantities.get(key))
 	created = []
 	for key in keys:
 		part = parts[key]
@@ -97,6 +112,7 @@ def create(cost_sheet, source, component_keys, component_names=None):
 			"item_qty": part["qty"], "no_of_pages": part["no_of_pages"], "colour": part["colour"],
 			"material": part["material"] or base, "dimensions": part["dimensions"], "bom_remark": part["remarks"],
 			"inquiry_component_key": f"{source}:{key}",
+			**{k: part.get(k) for k in FIELDS},
 			"inquiry_finishings": [{"finishing": name} for name in part["finishings"]]}).insert()
 		cs.append("pricing_list", {"item": ci.name, "item_name": ci.cost_item_name,
 			"qty": part["qty"], "dimensions": part["dimensions"], "bom_remark": part["remarks"],

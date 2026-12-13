@@ -23,6 +23,8 @@ class CostSheet(Document):
 			self._copy_inquiry_child_tables()
 
 	def validate(self):
+		from nxtgen_savinda_pricing_calculator.api.quantity_range import cost_sheet_validate
+		cost_sheet_validate(self)
 		from nxtgen_savinda_pricing_calculator.api.tax_status import fill_tax_status
 		fill_tax_status(self)
 

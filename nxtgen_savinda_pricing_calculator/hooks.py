@@ -72,13 +72,14 @@ jinja = {
 }
 
 doc_events = {
+	"Opportunity": {"validate": "nxtgen_savinda_pricing_calculator.api.quantity_range.inquiry_validate"},
 	"Item": {
 		"validate": "nxtgen_savinda_pricing_calculator.api.fg_approval.validate_item_approval",
 	},
 	"Sales Order": {
 		# Costing-created finished goods may only use an active qty Pricing Rule. A missing,
 		# expired, or out-of-range rule results in a zero rate instead of a fallback Item Price.
-		"validate": "nxtgen_savinda_pricing_calculator.api.pricing_rule.enforce_sales_order_pricing",
+		"validate": ["nxtgen_savinda_pricing_calculator.api.quantity_range.sales_order_validate", "nxtgen_savinda_pricing_calculator.api.pricing_rule.enforce_sales_order_pricing"],
 		"before_submit": "nxtgen_savinda_pricing_calculator.api.pricing_rule.validate_sales_order_fg_rates",
 	},
 	"Production Plan": {

@@ -19,6 +19,9 @@
   "bom_remark",
   "section_break_pricing",
   "qty",
+  "custom_quantity_type",
+  "custom_min_qty",
+  "custom_max_qty",
   "unit_cost",
   "column_break_3",
   "selling_price",
@@ -133,7 +136,7 @@
   },
   {
    "columns": 2,
-   "description": "Internal cost \u2014 not shown on printed quotation",
+   "description": "Internal cost — not shown on printed quotation",
    "fieldname": "unit_cost",
    "fieldtype": "Currency",
    "in_list_view": 1,
@@ -242,6 +245,27 @@
    "fieldname": "no_of_colours",
    "fieldtype": "Int",
    "label": "No. of Colours"
+  },
+  {
+   "fieldname": "custom_quantity_type",
+   "label": "Quantity Type",
+   "fieldtype": "Select",
+   "options": "\nExact\nRange",
+   "read_only": 0
+  },
+  {
+   "fieldname": "custom_min_qty",
+   "label": "Requested Minimum Qty",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
+   "read_only": 0
+  },
+  {
+   "fieldname": "custom_max_qty",
+   "label": "Requested Maximum Qty",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
+   "read_only": 0
   }
  ],
  "istable": 1,

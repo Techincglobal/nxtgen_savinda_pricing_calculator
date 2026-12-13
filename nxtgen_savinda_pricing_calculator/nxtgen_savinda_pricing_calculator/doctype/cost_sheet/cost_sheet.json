@@ -7,6 +7,9 @@
  "engine": "InnoDB",
  "field_order": [
   "inquiry",
+  "custom_quantity_type",
+  "custom_min_qty",
+  "custom_max_qty",
   "column_break_yjah",
   "subject",
   "section_break_ciss",
@@ -259,6 +262,27 @@
    "fieldtype": "Select",
    "options": "\nVAT\nNon VAT\nExcepted",
    "read_only": 1
+  },
+  {
+   "fieldname": "custom_quantity_type",
+   "label": "Quantity Type",
+   "fieldtype": "Select",
+   "options": "\nExact\nRange",
+   "read_only": 0
+  },
+  {
+   "fieldname": "custom_min_qty",
+   "label": "Requested Minimum Qty",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
+   "read_only": 0
+  },
+  {
+   "fieldname": "custom_max_qty",
+   "label": "Requested Maximum Qty",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
+   "read_only": 0
   }
  ],
  "grid_page_length": 50,

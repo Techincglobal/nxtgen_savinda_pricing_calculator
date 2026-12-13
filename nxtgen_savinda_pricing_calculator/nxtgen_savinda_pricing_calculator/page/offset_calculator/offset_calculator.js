@@ -1873,6 +1873,7 @@ function oc_mount_app(el) {
           <span v-if="materialReady" class="oc-auto-ok">✓ auto-included</span>
         </div>
       <div class="oc-hint" style="margin:8px 0;padding:8px;background:#f0f4ff">
+        <div v-if="inquiryGuidance.custom_quantity_type === 'Range'"><strong>Requested quantity range:</strong> {{ fmtNum(inquiryGuidance.custom_min_qty) }}–{{ fmtNum(inquiryGuidance.custom_max_qty) }}. Enter an exact Order Quantity within this range.</div>
         <strong>Tax Type (BOI/TIEP):</strong> {{ inquiryGuidance.tiep || 'Not specified' }}
         <div v-if="inquiryGuidance.component"><strong>Component:</strong> {{ inquiryGuidance.component }} — <strong>Inquiry Colors:</strong> {{ inquiryGuidance.colour }}</div>
         <div><strong>VAT Status:</strong> {{ inquiryGuidance.vat_status || 'Not specified' }}</div>

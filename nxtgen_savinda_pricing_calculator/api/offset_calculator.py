@@ -677,6 +677,8 @@ def save_costing(payload):
     selected_specs = payload.get("selected_specs", [])
     calc_result    = payload.get("calc_result", {})
     doc_name       = payload.get("doc_name", "")
+    from nxtgen_savinda_pricing_calculator.api.quantity_range import validate_calculation
+    validate_calculation(form, doc_name)
     finishing      = payload.get("finishing", []) or []
     sheet_overrides = payload.get("sheet_overrides") or {}
 
@@ -688,6 +690,8 @@ def save_costing(payload):
         doc.cost_facts = []
     else:
         doc = frappe.new_doc("Calculation Breakdown")
+        for key in ("custom_quantity_type", "custom_min_qty", "custom_max_qty"):
+            doc.set(key, form.get(key))
 
     doc.customer_name = form.get("customer_name", "")
     doc.ref           = form.get("ref", "")
@@ -2612,6 +2616,7 @@ def get_inquiry_material_guidance(cost_sheet=None, calculation_breakdown=None, c
             frappe.throw(frappe._("The Cost Item does not belong to this Cost Sheet."))
         ci = frappe.get_doc("cost Item", cost_item)
         ci.check_permission("read")
+        result.update({key: ci.get(key) for key in ("custom_quantity_type", "custom_min_qty", "custom_max_qty")})
         key = ci.get("inquiry_component_key") or ""
         if key:
             source, _, row_name = key.partition(":")

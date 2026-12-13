@@ -7,6 +7,8 @@ from frappe.utils import flt
 class costItem(Document):
 
 	def validate(self):
+		from nxtgen_savinda_pricing_calculator.api.quantity_range import cost_item_validate
+		cost_item_validate(self)
 		self._sync_calc_unit_costs()
 		self._calc_unit_cost_sum()
 		self._calc_total_cost()

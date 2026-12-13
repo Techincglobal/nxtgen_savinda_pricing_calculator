@@ -11,6 +11,8 @@ from frappe.utils import flt, cint
 class CalculationBreakdown(Document):
 
 	def validate(self):
+		from nxtgen_savinda_pricing_calculator.api.quantity_range import validate_range
+		validate_range(self, self.item_qty, "Calculation quantity")
 		from nxtgen_savinda_pricing_calculator.api.offset_calculator import _full_sheet_first
 		_full_sheet_first(self.as_dict())
 		self._resolve_price_list()

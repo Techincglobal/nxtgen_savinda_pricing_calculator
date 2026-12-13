@@ -713,9 +713,12 @@ def _retire_sales_order_npd_workflow():
 def _custom_field_definitions():
 	"""Schema owned by this app; shared by installation, upgrades and verification."""
 	return {
-		"Gift Box Types": [
+		"Gift Box Types": [{'fieldname': 'custom_quantity_type', 'label': 'Quantity Type', 'fieldtype': 'Select', 'options': '\nExact\nRange', 'insert_after': 'quantity', 'read_only': 0}, {'fieldname': 'custom_min_qty', 'label': 'Requested Minimum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_quantity_type', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}, {'fieldname': 'custom_max_qty', 'label': 'Requested Maximum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_min_qty', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}] + [
 			{"fieldname": "custom_no_of_colors", "label": "No. of Colors", "fieldtype": "Int", "insert_after": "quantity", "in_list_view": 1, "non_negative": 1, "description": "0 means unprinted."},
 		],
+		'Opportunity': [{'fieldname': 'custom_quantity_type', 'label': 'Quantity Type', 'fieldtype': 'Select', 'options': '\nExact\nRange', 'insert_after': 'custom_item_qty', 'read_only': 0}, {'fieldname': 'custom_min_qty', 'label': 'Requested Minimum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_quantity_type', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}, {'fieldname': 'custom_max_qty', 'label': 'Requested Maximum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_min_qty', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}],
+		'Breakdown Details': [{'fieldname': 'custom_quantity_type', 'label': 'Quantity Type', 'fieldtype': 'Select', 'options': '\nExact\nRange', 'insert_after': 'qty', 'read_only': 0}, {'fieldname': 'custom_min_qty', 'label': 'Requested Minimum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_quantity_type', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}, {'fieldname': 'custom_max_qty', 'label': 'Requested Maximum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_min_qty', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}],
+		'Page Types': [{'fieldname': 'custom_quantity_type', 'label': 'Quantity Type', 'fieldtype': 'Select', 'options': '\nExact\nRange', 'insert_after': 'no_of_pages', 'read_only': 0}, {'fieldname': 'custom_min_qty', 'label': 'Requested Minimum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_quantity_type', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}, {'fieldname': 'custom_max_qty', 'label': 'Requested Maximum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_min_qty', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}],
 		"Stock Entry": [
 			{"fieldname": "custom_npd_request", "label": "NPD Request", "fieldtype": "Link", "options": "NPD Request", "insert_after": "work_order", "read_only": 1, "no_copy": 1, "in_standard_filter": 1},
 		],
@@ -859,6 +862,7 @@ def _custom_field_definitions():
 			},
 			],
 			"Sales Order Item": [
+                {"fieldname": "custom_savinda_quotation_item", "label": "Savinda Quotation Row", "fieldtype": "Data", "read_only": 1, "hidden": 1},
 				{"fieldname": "custom_gang_id", "label": "Gang ID", "fieldtype": "Data", "insert_after": "item_name", "in_list_view": 1, "allow_on_submit": 1, "description": "Optional print-run grouping used to filter available items when creating Production Plans."},
 				{
 					"fieldname":    "custom_packing_type",

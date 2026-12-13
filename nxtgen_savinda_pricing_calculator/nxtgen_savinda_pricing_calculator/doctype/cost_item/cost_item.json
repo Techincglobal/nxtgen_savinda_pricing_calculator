@@ -34,6 +34,10 @@
   "up",
   "section_break_calc",
   "item_qty",
+  "custom_quantity_inquiry_row",
+  "custom_quantity_type",
+  "custom_min_qty",
+  "custom_max_qty",
   "breakdown",
   "breakdown_qtys_json",
   "column_break_3",
@@ -133,13 +137,13 @@
    "description": "Primary cut sheet length (inches)",
    "fieldname": "cut_sheet_l",
    "fieldtype": "Float",
-   "label": "Cut Sheet 1 \u2014 L"
+   "label": "Cut Sheet 1 — L"
   },
   {
    "description": "Primary cut sheet width (inches)",
    "fieldname": "cut_sheet_w",
    "fieldtype": "Float",
-   "label": "Cut Sheet 1 \u2014 W"
+   "label": "Cut Sheet 1 — W"
   },
   {
    "fieldname": "column_break_cs2",
@@ -149,17 +153,17 @@
    "description": "Second cut sheet length (optional)",
    "fieldname": "cut_sheet_l_2",
    "fieldtype": "Float",
-   "label": "Cut Sheet 2 \u2014 L"
+   "label": "Cut Sheet 2 — L"
   },
   {
    "description": "Second cut sheet width (optional)",
    "fieldname": "cut_sheet_w_2",
    "fieldtype": "Float",
-   "label": "Cut Sheet 2 \u2014 W"
+   "label": "Cut Sheet 2 — W"
   },
   {
    "collapsible": 1,
-   "description": "Seeded from the inquiry breakdown; editable here. The final saved values flow forward to the Quotation and Sales Order \u2014 the inquiry is not re-read downstream.",
+   "description": "Seeded from the inquiry breakdown; editable here. The final saved values flow forward to the Quotation and Sales Order — the inquiry is not re-read downstream.",
    "fieldname": "section_break_packing",
    "fieldtype": "Section Break",
    "label": "Packing Info"
@@ -252,7 +256,7 @@
    "read_only": 1
   },
   {
-   "description": "unit_cost \u00d7 item_qty",
+   "description": "unit_cost × item_qty",
    "fieldname": "total_cost",
    "fieldtype": "Currency",
    "label": "Total Cost (LKR)",
@@ -275,6 +279,34 @@
    "fieldname": "dimensions1",
    "fieldtype": "Data",
    "label": "Dimensions (L*W*H)"
+  },
+  {
+   "fieldname": "custom_quantity_type",
+   "label": "Quantity Type",
+   "fieldtype": "Select",
+   "options": "\nExact\nRange",
+   "read_only": 0
+  },
+  {
+   "fieldname": "custom_min_qty",
+   "label": "Requested Minimum Qty",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
+   "read_only": 0
+  },
+  {
+   "fieldname": "custom_max_qty",
+   "label": "Requested Maximum Qty",
+   "fieldtype": "Float",
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
+   "read_only": 0
+  },
+  {
+   "fieldname": "custom_quantity_inquiry_row",
+   "label": "Inquiry Quantity Row",
+   "fieldtype": "Link",
+   "options": "Breakdown Details",
+   "description": "For multiple requested ranges, select the relevant Inquiry breakdown row."
   }
  ],
  "links": [],
