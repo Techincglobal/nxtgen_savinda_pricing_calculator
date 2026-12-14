@@ -1481,6 +1481,9 @@ function oc_mount_app(el) {
 								state._csc = !!(spec.machine_assignment.customer_sample_colors);
 								state._inks = spec.machine_assignment.inks || [];
 								state._foils = spec.machine_assignment.foils || [];
+								state._manual_process = !!spec.machine_assignment.manual_process;
+								state._manual_unit = spec.machine_assignment.manual_unit || 'Fixed Amount';
+								state._manual_unit_cost = parseFloat(spec.machine_assignment.manual_unit_cost || 0);
 								// Restore the skip-machine choice if it was saved
 								if (typeof spec.machine_assignment.skip_machine === 'boolean') {
 									state._skipOverride = spec.machine_assignment.skip_machine;
@@ -1711,7 +1714,7 @@ function oc_mount_app(el) {
             <input type="checkbox" v-model="inkDialogState.manual_process" class="oc-chk" />
             <span>Manual Process</span>
           </label>
-          <div class="oc-hint">When checked, skips machine cost formulas and uses a fixed manual cost instead.</div>
+          <div class="oc-hint">Uses your selected unit and rate instead of the machine cost formula.</div>
         </div>
 
         <!-- Machine + Cycles (hidden when Manual Process or foil-only spec) -->
@@ -1740,6 +1743,9 @@ function oc_mount_app(el) {
             <option value="Per Full Sheet">Per Full Sheet</option>
             <option value="Fixed Amount">Fixed Amount</option>
           </select>
+          <div class="oc-hint" v-if="inkDialogState.manual_unit === 'Per Cut Sheet' || inkDialogState.manual_unit === 'Per Full Sheet'">
+            Sheet quantities include wastage.
+          </div>
         </div>
         <div class="oc-field">
           <label class="oc-sublbl">Unit Cost (Rs.)</label>

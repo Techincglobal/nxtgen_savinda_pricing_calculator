@@ -51,3 +51,19 @@ options.methods.addBreakdown.call(state);
 assert.deepStrictEqual(state.additionalBreakdowns, [40, 40, 20]);
 assert.equal(state.newBreakdownQty, '20');
 console.log('Repeated split entry, quantity limit, exact remaining quantity, and asynchronous validation passed.');
+
+state.loadMaterialGuidance = state.loadSwitcher = () => {};
+state.effectiveSkip = () => false;
+for (const unit of ['Per Cut Sheet', 'Per Full Sheet']) {
+    const assignment = {manual_process: true, manual_unit: unit, manual_unit_cost: 2.5};
+    state.selectedSpecs = [{spec_name: 'Varnish', has_machine: 1, cost_facts: [], machine_assignment: assignment}];
+    options.methods.loadExisting.call(state, 'CB-1');
+    request.callback({message: {selected_specs: state.selectedSpecs, sheet_overrides: {wastage: 101}}});
+    const restored = state.calcPayload;
+    const manual = restored.selected_specs[0].machine_assignment;
+    assert.strictEqual(manual.manual_process, true);
+    assert.strictEqual(manual.manual_unit, unit);
+    assert.strictEqual(manual.manual_unit_cost, 2.5);
+    assert.strictEqual(restored.sheet_overrides.wastage, 101);
+}
+console.log('Manual sheet units, rate and wastage override survive reopening.');

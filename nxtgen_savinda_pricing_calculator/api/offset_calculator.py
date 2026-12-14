@@ -1530,9 +1530,10 @@ def _process_spec(spec, form, sheet, item_qty, no_of_colors, material_rate,
             if manual_unit == "Per Item":
                 req_qty = flt(item_qty)
             elif manual_unit == "Per Cut Sheet":
-                req_qty = flt(cut_sheet_qty) or flt(sheet.get("cut_sheet_qty", 0))
+                req_qty = flt(_get_unit_qty("Cut sheet", form, sheet))
             elif manual_unit == "Per Full Sheet":
-                req_qty = flt(full_sheet_qty) or flt(sheet.get("full_sheet_qty", 0))
+                # The sheet calculation already includes wastage and rounds each split.
+                req_qty = flt(_get_unit_qty("Full sheet", form, sheet))
             else:  # Fixed Amount
                 req_qty = 1.0
             amt = round(req_qty * manual_unit_cost, 2)
