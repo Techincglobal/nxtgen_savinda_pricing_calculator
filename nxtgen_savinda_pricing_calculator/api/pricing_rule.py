@@ -8,6 +8,7 @@ import math
 
 import frappe
 from frappe.utils import flt, getdate, nowdate
+from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
 def _fmt_q(v):
@@ -123,7 +124,7 @@ def get_quotation_price_tiers(fg_item):
 
 @frappe.whitelist()
 def get_qty_price_tiers(fg_item):
-	"""Qty-price tiers for an FG, seeded from the costing. Resolves the FG's cost item + first
+	"""Qty-price tiers for an FG, seeded from the costing. Resolves the FG's cost item + preferred
 	Calculation Breakdown, prices each qty tier via calculate_qty_break, and builds ranges
 	(lowest tier starts at qty 1; last tier is open-ended, max_qty = 0). Rates are in base
 	(LKR); the popup converts to the quotation currency for display/editing."""
@@ -141,8 +142,7 @@ def get_qty_price_tiers(fg_item):
 	if not cost_item or not frappe.db.exists("cost Item", cost_item):
 		return out
 	out["cost_item"] = cost_item
-	cb = frappe.db.get_value(
-		"Cost Item Calculation", {"parent": cost_item}, "calculation_breakdown", order_by="idx asc")
+	cb = resolve_breakdown(cost_item)
 	if not cb:
 		return out
 	out["cb"] = cb

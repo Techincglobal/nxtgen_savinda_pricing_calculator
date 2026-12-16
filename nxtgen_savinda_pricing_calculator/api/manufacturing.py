@@ -6,6 +6,7 @@ import re
 
 import frappe
 from frappe.utils import cint, flt, now
+from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
 def _fmt_sheets(v):
@@ -167,9 +168,7 @@ def _sync_pl_finishings_from_cost_item(pl_name, cost_item):
 			return
 		cb_name = None
 		if cost_item and frappe.db.exists("cost Item", cost_item):
-			cb_name = frappe.db.get_value(
-				"Cost Item Calculation", {"parent": cost_item},
-				"calculation_breakdown", order_by="idx asc")
+			cb_name = resolve_breakdown(cost_item, pl.get("calculation_breakdown"))
 		if not cb_name:
 			cb_name = frappe.db.get_value("Product Library", pl_name, "calculation_breakdown")
 		from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.utils.jinja import (
@@ -231,10 +230,7 @@ def _upsert_product_library(fg_item_code, cost_item=None, customer_ref=None, ove
 				["customer_ref", "colour", "inquiry", "cut_sheet_l", "cut_sheet_w", "bom_remark"],
 				as_dict=True,
 			) or {}
-			cb_name = frappe.db.get_value(
-				"Cost Item Calculation", {"parent": cost_item},
-				"calculation_breakdown", order_by="idx asc",
-			)
+			cb_name = resolve_breakdown(cost_item)
 			if cb_name and frappe.db.exists("Calculation Breakdown", cb_name):
 				cb = frappe.db.get_value(
 					"Calculation Breakdown", cb_name,
@@ -615,6 +611,9 @@ def get_quotation_fg_items(quotation):
 		return packing_cache[cost_item]
 
 	for row in doc.items:
+		if (not row.cost_item or row.cost_item in ci_info) and (not row.finish_good or row.finish_good in fgs):
+			continue
+		cb = resolve_breakdown(row.cost_item, row.calculation_breakdown)
 		if row.cost_item and row.cost_item not in ci_info:
 			ci_info[row.cost_item] = {
 				"qty":  0 if row.get("custom_quantity_type") == "Range" else flt(row.qty),
@@ -622,7 +621,7 @@ def get_quotation_fg_items(quotation):
                 "requested_range": (str(row.get("custom_min_qty")) + "–" + str(row.get("custom_max_qty"))) if row.get("custom_quantity_type") == "Range" else "",
 				# Company-base (LKR) rate — the Sales Order divides it by conversion_rate.
 				"rate": flt(row.base_selling_price) or flt(row.selling_price),
-				"cb":   row.calculation_breakdown or "",
+				"cb":   cb,
 			}
 		if row.finish_good and row.finish_good not in fgs:
 			fg = {
@@ -633,7 +632,7 @@ def get_quotation_fg_items(quotation):
 				"requested_range": (str(row.get("custom_min_qty")) + "–" + str(row.get("custom_max_qty"))) if row.get("custom_quantity_type") == "Range" else "",
 				"rate":                  flt(row.base_selling_price) or flt(row.selling_price),
 				"cost_item":             row.cost_item or "",
-				"calculation_breakdown": row.calculation_breakdown or "",
+				"calculation_breakdown": cb,
 			}
 			fg.update(_pk(row.cost_item or ""))
 			fgs[row.finish_good] = fg

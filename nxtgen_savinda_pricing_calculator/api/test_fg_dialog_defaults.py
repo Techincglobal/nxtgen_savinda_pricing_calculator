@@ -31,12 +31,11 @@ class TestFGDialogDefaults(unittest.TestCase):
 		self.assertEqual(fields["_reel_length"], 1124)
 		fields["pricing_type"] = "Flexo"
 		def get_value(doctype, *args, **kwargs):
-			if doctype == "Cost Item Calculation":
-				return "CB"
 			if doctype == "cost Item":
 				return {"cost_item_name": "Label"}
 			return ""
 		with patch.object(frappe.db, "get_value", side_effect=get_value), \
+			patch.object(api, "resolve_breakdown", return_value="CB"), \
 			patch.object(api.jt_api, "_cb_fields", return_value=fields), \
 			patch.object(api, "_finishing_defaults_from_cb", return_value=[]), \
 			patch.object(api, "_foil_defaults_from_cb", return_value={}), \

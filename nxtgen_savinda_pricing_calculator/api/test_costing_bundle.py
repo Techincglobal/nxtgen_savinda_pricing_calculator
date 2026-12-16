@@ -13,8 +13,10 @@ class TestCostingBundle(unittest.TestCase):
 		with patch.object(frappe, "get_doc", return_value=cs), patch.object(cs, "check_permission"), patch.object(
 			frappe.db, "get_value", side_effect=lambda dt, name, field, **kwargs:
 				"Outer box" if dt == "cost Item" and name == "LID" else "Tray" if dt == "cost Item" else "CB-1"
-		), patch.object(frappe, "get_all", return_value=[]):
+		), patch.object(frappe, "get_all", return_value=[]), patch.object(
+			bundle, "resolve_breakdown", side_effect=lambda ci: "CB-" + ci):
 			rows = bundle.component_defaults(cs.name)
+		self.assertEqual([r["calculation_breakdown"] for r in rows], ["CB-LID", "CB-TRAY"])
 		self.assertEqual([r["cost_item_name"] for r in rows], ["Outer box", "Tray"])
 		self.assertEqual([r["cost_item"] for r in rows], ["LID", "TRAY"])
 

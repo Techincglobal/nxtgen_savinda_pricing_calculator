@@ -13,6 +13,7 @@ import frappe
 from frappe.utils import cint, flt
 
 from nxtgen_savinda_pricing_calculator.api.offset_calculator import _get_config
+from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
 # ── context / lookup helpers ─────────────────────────────────────────────────
@@ -36,10 +37,7 @@ def _fg_context(fg_item_code):
 		or ""
 	)
 	if ctx["cost_item"]:
-		ctx["calculation_breakdown"] = frappe.db.get_value(
-			"Cost Item Calculation", {"parent": ctx["cost_item"]},
-			"calculation_breakdown", order_by="idx asc",
-		) or ""
+		ctx["calculation_breakdown"] = resolve_breakdown(ctx["cost_item"])
 	return ctx
 
 
@@ -49,9 +47,7 @@ def _cost_item_context(ci_name):
 	if not ci_name:
 		return ctx
 	ctx["fg_item"] = frappe.db.get_value("Item", {"custom_cost_item": ci_name}, "name") or ""
-	ctx["calculation_breakdown"] = frappe.db.get_value(
-		"Cost Item Calculation", {"parent": ci_name}, "calculation_breakdown", order_by="idx asc",
-	) or ""
+	ctx["calculation_breakdown"] = resolve_breakdown(ci_name)
 	ctx["product_library"] = (
 		frappe.db.get_value("Product Library", {"cost_item": ci_name}, "name")
 		or (frappe.db.get_value("Item", ctx["fg_item"], "custom_product_library") if ctx["fg_item"] else "")

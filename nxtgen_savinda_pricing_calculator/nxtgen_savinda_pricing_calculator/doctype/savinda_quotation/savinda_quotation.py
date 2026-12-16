@@ -4,6 +4,7 @@ import math
 import frappe
 from frappe.model.document import Document
 from frappe.utils import flt, get_link_to_form, today
+from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 # ── One live quotation per Cost Sheet ───────────────────────────
 # A quotation in one of these statuses is finished, so the Cost Sheet may be quoted again.
@@ -72,12 +73,20 @@ def get_customer_currency(customer=None):
 	return _customer_currency(customer)
 
 
-def _finishing_label(cost_item):
+@frappe.whitelist()
+def get_quotation_cost_item(cost_item):
+	"""Load the same permission-filtered Cost Item for base and quantity-break rows."""
+	from frappe.client import get
+	ci = get("cost Item", name=cost_item)
+	ci["quotation_breakdown"] = resolve_breakdown(cost_item) if ci.get("calculations") else ""
+	return ci
+
+
+def _finishing_label(cost_item, preferred=None):
 	"""'XX Colors + fin1 + fin2' for a cost item — from its Calculation Breakdown's colour
 	count + finishings list. Matches the finishing string the quotation print builds."""
 	from frappe.utils import cint
-	cb = frappe.db.get_value(
-		"Cost Item Calculation", {"parent": cost_item}, "calculation_breakdown", order_by="idx asc")
+	cb = resolve_breakdown(cost_item, preferred)
 	if not cb:
 		return ""
 	try:
@@ -180,7 +189,7 @@ class SavindaQuotation(Document):
 			if not (row.get("bom_remark") or "").strip():
 				row.bom_remark = frappe.db.get_value("cost Item", ci, "bom_remark") or ""
 			if not (row.get("finishing") or "").strip():
-				row.finishing = _finishing_label(ci)
+				row.finishing = _finishing_label(ci, row.get("calculation_breakdown"))
 
 	def _check_single_live_quotation(self):
 		"""A Cost Sheet carries only ONE open or submitted quotation at a time, so the same

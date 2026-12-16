@@ -16,6 +16,7 @@ import json
 import math
 import frappe
 from frappe.utils import flt, cint, getdate, today
+from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
 
@@ -1128,7 +1129,7 @@ def resolve_common_material_name(raw_material=None, base_material=None, calculat
 @frappe.whitelist()
 def download_cost_breakdown_xlsx(calculation_breakdown=None, cost_item=None):
     """Stream the Product Costing Summary of a Calculation Breakdown as an Excel (.xlsx)
-    download. Accepts a CB name directly, or a cost Item (whose first linked CB is used)."""
+    download. Accepts a CB name directly, or a cost Item with a linked calculation."""
     from frappe.utils.xlsxutils import make_xlsx
     from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.utils.jinja import (
         get_cb_print_data,
@@ -1136,10 +1137,7 @@ def download_cost_breakdown_xlsx(calculation_breakdown=None, cost_item=None):
 
     cb = calculation_breakdown
     if not cb and cost_item:
-        cb = frappe.db.get_value(
-            "Cost Item Calculation", {"parent": cost_item},
-            "calculation_breakdown", order_by="idx asc",
-        )
+        cb = resolve_breakdown(cost_item)
     if not cb or not frappe.db.exists("Calculation Breakdown", cb):
         frappe.throw("No Calculation Breakdown found to export.")
 
@@ -2451,10 +2449,7 @@ def get_calc_switcher(cost_sheet=None, calculation_breakdown=None):
             continue
         seen.add(c)
         d = frappe.db.get_value("cost Item", c, ["cost_item_name", "item_qty"], as_dict=True) or {}
-        cb = frappe.db.get_value(
-            "Cost Item Calculation", {"parent": c}, "calculation_breakdown", order_by="idx asc")
-        if c == ci:
-            cb = calculation_breakdown
+        cb = calculation_breakdown if c == ci else resolve_breakdown(c)
         if not cb:
             continue
         sheet_row = sheet_rows.get(c)

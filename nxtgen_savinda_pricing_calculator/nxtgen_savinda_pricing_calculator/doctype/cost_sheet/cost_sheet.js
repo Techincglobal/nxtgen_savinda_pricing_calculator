@@ -620,6 +620,9 @@ function render_panel(frm, cdt, cdn) {
 				+ "</span>"
 				+ "<span>" + add_btn + qtyvar_btn + dup_btn + "</span>"
 				+ "</div>"
+				+ (!is_submitted && calcs.filter(c => c.calculation_breakdown).length > 1
+					? "<div class='alert alert-warning'>Keep one breakdown for this Cost Item. Remove the extra rows before submitting.</div>"
+					: "")
 				+ cut_strip
 				+ ops_html
 
@@ -692,6 +695,7 @@ function render_panel(frm, cdt, cdn) {
 					// ── Remove calculation button ───────────────────
 					$w.off("click.remove_calc").on("click.remove_calc", ".btn-remove-calc", function () {
 						var cb = $(this).data("cb");
+						var link = $(this).attr("data-row");
 						frappe.confirm(
 							"Remove calculation <b>" + cb + "</b> from this item?",
 							function () {
@@ -702,7 +706,7 @@ function render_panel(frm, cdt, cdn) {
 										if (!r2.message) return;
 										var doc = r2.message;
 										doc.calculations = (doc.calculations || []).filter(function (c) {
-											return c.calculation_breakdown !== cb;
+											return c.name !== link;
 										});
 										frappe.call({
 											method: "frappe.client.save",

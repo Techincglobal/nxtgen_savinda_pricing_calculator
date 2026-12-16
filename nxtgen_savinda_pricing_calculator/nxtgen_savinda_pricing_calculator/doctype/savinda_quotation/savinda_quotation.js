@@ -462,8 +462,7 @@ function _do_load_from_cost_sheet(frm, cost_sheet_name, on_done) {
 				var qrow = frm.add_child("items");
 				qrow.item_name = ci.cost_item_name || cs_row.item_name || cs_row.item;
 				qrow.cost_item = cs_row.item;
-				qrow.calculation_breakdown = (ci.calculations && ci.calculations[0])
-					? (ci.calculations[0].calculation_breakdown || "") : "";
+				qrow.calculation_breakdown = ci.quotation_breakdown || "";
 				qrow.size = _format_size(ci);
 				qrow.material = ci.material || "";
 				// Finishing ('XX Colors + finishings') + BOM remark are filled server-side in
@@ -495,12 +494,11 @@ function _do_load_from_cost_sheet(frm, cost_sheet_name, on_done) {
 				}
 
 				frappe.call({
-					method: "frappe.client.get",
-					args: { doctype: "cost Item", name: cs_row.item },
+					method: "nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.savinda_quotation.savinda_quotation.get_quotation_cost_item",
+					args: { cost_item: cs_row.item },
 					callback: function (r2) {
 						var ci = r2.message || {};
-						var cb_name = (ci.calculations && ci.calculations.length)
-							? (ci.calculations[0].calculation_breakdown || "") : "";
+						var cb_name = ci.quotation_breakdown || "";
 
 						// No qty breaks or no CB to recalculate against → original single-row behaviour
 						if (!qty_breaks.length || !cb_name) {

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Techincglobal.com and contributors
 import frappe
 from frappe.model.document import Document
-from frappe.utils import flt, cint
+from frappe.utils import flt, cint, escape_html
 
 
 class CostSheet(Document):
@@ -48,15 +48,26 @@ class CostSheet(Document):
 				frappe.db.set_value("cost Item", ci, "bom_remark", remark, update_modified=False)
 
 	def before_submit(self):
-		pass
-		# Artwork must be approved before the Cost Sheet can be submitted.
-		# if (self.artwork_status or "Pending") != "Approved":
-		# 	frappe.throw(
-		# 		"Artwork must be <b>Approved</b> before submitting this Cost Sheet "
-		# 		"(current status: <b>{0}</b>). Ask an Artwork Approver to approve it.".format(
-		# 			self.artwork_status or "Pending"
-		# 		)
-		# 	)
+		items = {row.item for row in self.pricing_list or [] if row.item}
+		if not items:
+			return
+		links = frappe.get_all("Cost Item Calculation", filters={
+			"parenttype": "cost Item", "parentfield": "calculations",
+			"parent": ["in", list(items)], "calculation_breakdown": ["is", "set"],
+		}, fields=["parent", "calculation_breakdown"], order_by="idx asc")
+		by_item = {}
+		for link in links:
+			by_item.setdefault(link.parent, []).append(link.calculation_breakdown)
+		errors = []
+		for row in self.pricing_list:
+			names = by_item.get(row.item, [])
+			if len(names) > 1:
+				errors.append(escape_html(f"Pricing List row {row.idx} ({row.item}) has {len(names)} "
+					f"breakdowns ({', '.join(names)})."))
+		if errors:
+			frappe.throw("<br>".join(errors) + "<br>Open each listed row and remove the extra "
+				"calculations. Keep only one breakdown per Cost Item before submitting.",
+				title="Multiple Calculation Breakdowns")
 
 	def on_submit(self):
 		"""Auto-submit all Calculation Breakdowns linked through Cost Items."""

@@ -1,6 +1,7 @@
 """One sellable assembly, retaining independently costed/manufactured components."""
 import frappe
 from frappe.utils import flt
+from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
 def setup_bundle_fields():
@@ -207,7 +208,7 @@ def component_defaults(cost_sheet):
 	for row in cs.pricing_list:
 		if not row.item or any(r["cost_item"] == row.item for r in rows):
 			continue
-		cb = frappe.db.get_value("Cost Item Calculation", {"parent": row.item}, "calculation_breakdown", order_by="idx asc")
+		cb = resolve_breakdown(row.item)
 		fgs = frappe.get_all("Item", filters={"custom_cost_item": row.item, "has_variants": 0}, pluck="name")
 		item_name = frappe.db.get_value("cost Item", row.item, "cost_item_name") or row.get("item_name") or ""
 		rows.append({"cost_item": row.item, "cost_item_name": item_name, "qty_per_bundle": 1, "calculation_breakdown": cb or "", "fg_item": fgs[0] if len(fgs) == 1 else ""})
@@ -303,7 +304,8 @@ def builder_components(cs, bundle_qty=None):
 		frappe.throw("Create component FGs and use Sync Component FG Links on the Cost Sheet before opening the bundle BOM Builder.")
 	return [{"item_code": row.fg_item, "item_name": frappe.db.get_value("Item", row.fg_item, "item_name") or row.fg_item,
 		"qty": flt(cs.custom_bundle_qty if bundle_qty is None else bundle_qty) * flt(row.qty_per_bundle), "cost_item": row.cost_item,
-		"calculation_breakdown": row.calculation_breakdown} for row in cs.custom_bundle_components if row.fg_item]
+		"calculation_breakdown": resolve_breakdown(row.cost_item, row.calculation_breakdown)}
+		for row in cs.custom_bundle_components if row.fg_item]
 
 
 def validate_assembly_bom(cs, bom_name):

@@ -8,6 +8,7 @@ import re
 import frappe
 from frappe.utils import flt, cint
 from nxtgen_savinda_pricing_calculator.api import job_ticket as jt_api
+from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
 @frappe.whitelist()
@@ -210,10 +211,7 @@ def get_bom_context(source_type, source_name):
 			fg_items = builder_components(cs)
 		else:
 			ci = library.get("cost_item") or item.get("custom_cost_item") or ""
-			cb = library.get("calculation_breakdown") or ""
-			if not cb and ci:
-				cb = frappe.db.get_value("Cost Item Calculation", {"parent": ci},
-					"calculation_breakdown", order_by="idx asc") or ""
+			cb = resolve_breakdown(ci, library.get("calculation_breakdown"))
 			cb = cb or _find_cb_for_fg(item.name)
 			qty = flt(frappe.db.get_value("Calculation Breakdown", cb, "item_qty")) if cb else 0
 			if not qty and ci:
@@ -256,8 +254,7 @@ def get_bom_context(source_type, source_name):
 			ci = row.get("item")
 			if not ci:
 				continue
-			cb = frappe.db.get_value(
-				"Cost Item Calculation", {"parent": ci}, "calculation_breakdown", order_by="idx asc") or ""
+			cb = resolve_breakdown(ci)
 			qty = flt(row.get("qty")) or flt(frappe.db.get_value("cost Item", ci, "item_qty")) or 0
 			for it in frappe.get_all("Item", filters={"custom_cost_item": ci}, fields=["name", "item_name"]):
 				if it.name in seen:
@@ -288,22 +285,21 @@ def get_bom_context(source_type, source_name):
 				pairs.append((row.finish_good, row.calculation_breakdown or "",
 				              getattr(row, "cost_item", "") or ""))
 			elif getattr(row, "cost_item", ""):
-				cb = frappe.db.get_value(
-					"Cost Item Calculation", {"parent": row.cost_item},
-					"calculation_breakdown", order_by="idx asc") or (row.calculation_breakdown or "")
 				for it in frappe.get_all("Item", filters={"custom_cost_item": row.cost_item}, pluck="name"):
-					pairs.append((it, cb, row.cost_item))
+					pairs.append((it, row.calculation_breakdown, row.cost_item))
 			for fg, cb, ci in pairs:
 				if not fg or fg in seen:
 					continue
 				seen.add(fg)
 				iname = frappe.db.get_value("Item", fg, "item_name") or fg
+				fg_ci = frappe.db.get_value("Item", fg, "custom_cost_item") or ci or ""
+				cb = resolve_breakdown(ci or fg_ci, cb)
 				fg_items.append({
 					"item_code":             fg,
 					"item_name":             iname,
 					"qty":                   flt(row.qty),
 					"calculation_breakdown": cb or _find_cb_for_fg(fg),
-					"cost_item":             (frappe.db.get_value("Item", fg, "custom_cost_item") or ci or ""),
+					"cost_item":             fg_ci,
 				})
 
 		# A row's direct FG link does not include separately created variants.
@@ -321,7 +317,8 @@ def get_bom_context(source_type, source_name):
 			row = next((r for r in sq.items if r.name == library.get("pricing_quotation_item")), None)
 			if row is None:
 				row = next((r for r in sq.items if ci and r.get("cost_item") == ci), None)
-			cb = library.get("calculation_breakdown") or (row.get("calculation_breakdown") if row else "") or _find_cb_for_fg(fg)
+			preferred = library.get("calculation_breakdown") or (row.get("calculation_breakdown") if row else "")
+			cb = resolve_breakdown(ci, preferred) or _find_cb_for_fg(fg)
 			qty = flt(row.qty) if row else (flt(frappe.db.get_value("Calculation Breakdown", cb, "item_qty")) if cb else 0)
 			if not qty and ci:
 				qty = flt(frappe.db.get_value("cost Item", ci, "item_qty"))
@@ -349,44 +346,33 @@ def _find_cb_for_fg(fg_item_code):
 	if frappe.db.has_column("Item", "custom_cost_item"):
 		cost_item = frappe.db.get_value("Item", fg_item_code, "custom_cost_item")
 		if cost_item:
-			cb = frappe.db.get_value(
-				"Cost Item Calculation",
-				{"parent": cost_item, "calculation_breakdown": ["!=", ""]},
-				"calculation_breakdown", order_by="idx asc",
-			)
+			cb = resolve_breakdown(cost_item)
 			if cb:
 				return cb
 
-	# S1 — direct finish_good link
+	# S1/S2 — direct finish_good link and the corresponding quotation Cost Item
 	r = frappe.db.sql("""
-		SELECT calculation_breakdown
+		SELECT cost_item, calculation_breakdown
 		FROM `tabSavinda Quotation Item`
-		WHERE finish_good = %s AND IFNULL(calculation_breakdown,'') != ''
-		ORDER BY modified DESC LIMIT 1
+		WHERE finish_good = %s AND (IFNULL(calculation_breakdown,'') != '' OR IFNULL(cost_item,'') != '')
+		ORDER BY modified DESC, idx
 	""", fg_item_code)
-	if r and r[0][0]: return r[0][0]
-
-	# S2 — via cost_item on quotation row
-	r = frappe.db.sql("""
-		SELECT cic.calculation_breakdown
-		FROM `tabSavinda Quotation Item` sqi
-		JOIN `tabCost Item Calculation` cic ON cic.parent = sqi.cost_item
-		WHERE sqi.finish_good = %s AND IFNULL(cic.calculation_breakdown,'') != ''
-		ORDER BY sqi.modified DESC LIMIT 1
-	""", fg_item_code)
-	if r and r[0][0]: return r[0][0]
+	for ci, linked in r:
+		cb = resolve_breakdown(ci, linked)
+		if cb:
+			return cb
 
 	# S3 — by item_name substring in cost Item
 	item_name = frappe.db.get_value("Item", fg_item_code, "item_name") or ""
 	if item_name:
 		r = frappe.db.sql("""
-			SELECT cic.calculation_breakdown
+			SELECT cic.parent
 			FROM `tabCost Item Calculation` cic
 			JOIN `tabcost Item` ci ON ci.name = cic.parent
 			WHERE ci.cost_item_name LIKE %s AND IFNULL(cic.calculation_breakdown,'') != ''
 			ORDER BY cic.modified DESC LIMIT 1
 		""", ("%" + item_name[:30] + "%",))
-		if r and r[0][0]: return r[0][0]
+		if r and r[0][0]: return resolve_breakdown(r[0][0])
 
 	return ""
 
@@ -397,11 +383,26 @@ def search_cb_for_fg(fg_item_code, search_term=""):
 	item_name = frappe.db.get_value("Item", fg_item_code, "item_name") or fg_item_code
 	kw = search_term or item_name[:20]
 
+	# The picker pre-fills its first result. A stale quotation link must not
+	# replace the completed calculation that the builder already selected.
+	ci = frappe.db.get_value("Item", fg_item_code, "custom_cost_item") if fg_item_code else ""
+	if ci:
+		options = frappe.db.sql("""
+			SELECT cb.name AS calculation_breakdown, cb.customer_name, cb.item_qty
+			FROM `tabCost Item Calculation` cic
+			JOIN `tabCalculation Breakdown` cb ON cb.name = cic.calculation_breakdown
+			WHERE cic.parent = %s AND cb.docstatus != 2 AND cb.unit_cost > 0
+			ORDER BY cic.idx
+		""", (ci,), as_dict=True)
+		if options:
+			default = resolve_breakdown(ci)
+			return sorted(options, key=lambda row: row.calculation_breakdown != default)
+
 	r = frappe.db.sql("""
 		SELECT DISTINCT sqi.calculation_breakdown, cb.customer_name, cb.item_qty
 		FROM `tabSavinda Quotation Item` sqi
 		JOIN `tabCalculation Breakdown` cb ON cb.name = sqi.calculation_breakdown
-		WHERE sqi.finish_good = %s AND IFNULL(sqi.calculation_breakdown,'') != ''
+		WHERE sqi.finish_good = %s AND cb.docstatus != 2 AND cb.unit_cost > 0
 		ORDER BY sqi.modified DESC LIMIT 20
 	""", fg_item_code, as_dict=True)
 
@@ -409,7 +410,7 @@ def search_cb_for_fg(fg_item_code, search_term=""):
 		r = frappe.db.sql("""
 			SELECT name AS calculation_breakdown, customer_name, item_qty
 			FROM `tabCalculation Breakdown`
-			WHERE customer_name LIKE %s OR ref LIKE %s
+			WHERE (customer_name LIKE %s OR ref LIKE %s) AND docstatus != 2 AND unit_cost > 0
 			ORDER BY modified DESC LIMIT 20
 		""", ("%" + kw + "%", "%" + kw + "%"), as_dict=True)
 	return r

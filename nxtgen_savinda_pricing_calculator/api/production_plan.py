@@ -18,6 +18,7 @@ import frappe
 from frappe.utils import add_days, cint, flt, getdate, now, now_datetime, today
 
 from nxtgen_savinda_pricing_calculator.api import job_ticket as jt_api
+from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 from nxtgen_savinda_pricing_calculator.api.offset_calculator import _get_config
 
 
@@ -448,8 +449,7 @@ def _cost_sheet_fg_defaults(ci, cost_sheet, ig):
 	"""Proposed Item + Product Library values for one Cost Sheet cost item."""
 	ci_doc = frappe.db.get_value(
 		"cost Item", ci, ["cost_item_name", "colour", "material"], as_dict=True) or {}
-	cb = frappe.db.get_value(
-		"Cost Item Calculation", {"parent": ci}, "calculation_breakdown", order_by="idx asc")
+	cb = resolve_breakdown(ci)
 	cbd = jt_api._cb_fields(cb) if cb else {}
 	pricing = (cbd.get("pricing_type") or "Offset")
 	is_flexo = pricing == "Flexo"
@@ -583,8 +583,7 @@ def _pl_defaults_from_cost_item(ci):
 	quotation FG popup. Fields we can't derive are left blank for the user to fill."""
 	ci_doc = frappe.db.get_value(
 		"cost Item", ci, ["cost_item_name", "colour", "dimensions"], as_dict=True) or {}
-	cb = frappe.db.get_value(
-		"Cost Item Calculation", {"parent": ci}, "calculation_breakdown", order_by="idx asc")
+	cb = resolve_breakdown(ci)
 	cbd = jt_api._cb_fields(cb) if cb else {}
 	pricing = (cbd.get("pricing_type") or "Offset")
 	is_flexo = pricing == "Flexo"
@@ -899,7 +898,7 @@ def _ticket_line(fg, qty, geom, bom_no):
 
 def _fgs_from_cost_sheet(cs_name):
 	"""FG Items behind a Cost Sheet's cost items (via Item.custom_cost_item), each with its
-	first Calculation Breakdown. Used by the light NPD flow (FGs are created on the Cost
+	preferred Calculation Breakdown. Used by the light NPD flow (FGs are created on the Cost
 	Sheet, so the NPD pulls them from there)."""
 	out, seen = [], set()
 	if not cs_name or not frappe.db.exists("Cost Sheet", cs_name):
@@ -909,8 +908,7 @@ def _fgs_from_cost_sheet(cs_name):
 		ci = row.get("item")
 		if not ci:
 			continue
-		cb = frappe.db.get_value(
-			"Cost Item Calculation", {"parent": ci}, "calculation_breakdown", order_by="idx asc") or ""
+		cb = resolve_breakdown(ci)
 		for it in frappe.get_all("Item", filters={"custom_cost_item": ci}, fields=["name", "item_name"]):
 			if it.name in seen:
 				continue

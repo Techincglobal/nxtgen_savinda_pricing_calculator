@@ -1,6 +1,6 @@
 {
  "actions": [],
- "creation": "2026-04-23 00:00:00",
+ "creation": "2026-12-13 23:30:10.863407",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -111,7 +111,7 @@
   {
    "columns": 4,
    "fieldname": "finishing",
-   "fieldtype": "Data",
+   "fieldtype": "Long Text",
    "in_list_view": 1,
    "label": "Finishing"
   },
@@ -136,7 +136,7 @@
   },
   {
    "columns": 2,
-   "description": "Internal cost — not shown on printed quotation",
+   "description": "Internal cost \u2014 not shown on printed quotation",
    "fieldname": "unit_cost",
    "fieldtype": "Currency",
    "in_list_view": 1,
@@ -159,26 +159,26 @@
    "precision": "4"
   },
   {
+   "allow_on_submit": 1,
+   "columns": 2,
+   "description": "Display rate per 1,000 units. Stored selling price and downstream order rates remain per single unit.",
    "fieldname": "price_per_1000",
    "fieldtype": "Currency",
+   "in_list_view": 1,
    "label": "Price per 1,000 Units",
    "options": "currency",
    "precision": "4",
-   "read_only": 1,
-   "allow_on_submit": 1,
-   "in_list_view": 1,
-   "columns": 2,
-   "description": "Display rate per 1,000 units. Stored selling price and downstream order rates remain per single unit."
+   "read_only": 1
   },
   {
+   "columns": 2,
    "description": "LKR selling price used for margin calculation. Updated when the quotation-currency selling price is manually changed.",
    "fieldname": "base_selling_price",
    "fieldtype": "Currency",
-   "label": "Selling Price (LKR)",
-   "read_only": 1,
-   "precision": "6",
    "in_list_view": 1,
-   "columns": 2
+   "label": "Selling Price (LKR)",
+   "precision": "6",
+   "read_only": 1
   },
   {
    "fetch_from": "parent.currency",
@@ -248,29 +248,26 @@
   },
   {
    "fieldname": "custom_quantity_type",
-   "label": "Quantity Type",
    "fieldtype": "Select",
-   "options": "\nExact\nRange",
-   "read_only": 0
+   "label": "Quantity Type",
+   "options": "\nExact\nRange"
   },
   {
+   "depends_on": "eval:doc.custom_quantity_type=='Range'",
    "fieldname": "custom_min_qty",
-   "label": "Requested Minimum Qty",
    "fieldtype": "Float",
-   "depends_on": "eval:doc.custom_quantity_type=='Range'",
-   "read_only": 0
+   "label": "Requested Minimum Qty"
   },
   {
-   "fieldname": "custom_max_qty",
-   "label": "Requested Maximum Qty",
-   "fieldtype": "Float",
    "depends_on": "eval:doc.custom_quantity_type=='Range'",
-   "read_only": 0
+   "fieldname": "custom_max_qty",
+   "fieldtype": "Float",
+   "label": "Requested Maximum Qty"
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-08-12 05:46:53.808774",
+ "modified": "2026-12-16 11:15:40.609822",
  "modified_by": "Administrator",
  "module": "Nxtgen Savinda Pricing Calculator",
  "name": "Savinda Quotation Item",

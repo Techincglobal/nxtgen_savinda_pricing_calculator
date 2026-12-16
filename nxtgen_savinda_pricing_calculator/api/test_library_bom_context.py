@@ -17,6 +17,9 @@ class TestLibraryBOMContext(unittest.TestCase):
         patcher = patch.object(api, 'frappe', self.frappe)
         patcher.start()
         self.addCleanup(patcher.stop)
+        lookup = patch.object(api, 'resolve_breakdown', side_effect=lambda ci, cb: cb or 'CB-FALLBACK')
+        self.resolve = lookup.start()
+        self.addCleanup(lookup.stop)
 
     def context(self):
         return api.get_bom_context.__wrapped__('Product Library', 'PL')
@@ -28,6 +31,7 @@ class TestLibraryBOMContext(unittest.TestCase):
             qty=1000, calculation_breakdown='CB', cost_item='CI')])
         self.library.check_permission.assert_called_once_with('read')
         self.item.check_permission.assert_called_once_with('read')
+        self.resolve.assert_called_once_with('CI', 'CB')
 
     def test_falls_back_to_cost_item_calculation(self):
         self.library.calculation_breakdown = ''
