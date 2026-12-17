@@ -50,11 +50,11 @@ function bb_mount_app(el) {
 				loading: false, saving: false, error: '',
 				sourceType: '', sourceName: '', customer: '',
 				fgItems: [], selectedFG: '', selectedFGs: [], calcBreakdown: '', mfgQty: 0,
-				itemQty: 0,
+				itemQty: 0, costingQty: 0, breakdownQtys: [], fromCosting: false,
+				loadedCB: '', loadVersion: 0,
 				globalCB: '',
 				isDefault: false,
 				sfgItemGroup: 'WIP',
-				qtyChanged: false,   // true when mfgQty changed but not recalculated
 				operations: [],
 				extraMaterials: [],
 				baseMat: '', baseMatName: '', baseMatQty: 0, baseMatUom: 'Nos',
@@ -79,6 +79,7 @@ function bb_mount_app(el) {
 		computed: {
 			selectedFGData() { return this.fgItems.find(function (f) { return f.item_code === this.selectedFG; }, this) || null; },
 			canCreate() { return this.selectedFG && this.mfgQty > 0 && this.operations.length > 0; },
+			qtyChanged() { return this.operations.length > 0 && (this.mfgQty !== this.itemQty || this.loadedCB !== this.calcBreakdown); },
 			outputFgOrderError() {
 				var active = this.operations.filter(function (op) { return !op.exclude_from_bom; });
 				var index = active.findIndex(function (op) { return op.output_is_fg; });
@@ -90,14 +91,6 @@ function bb_mount_app(el) {
 			},
 		},
 
-		watch: {
-			mfgQty: function (newVal, oldVal) {
-				// Flag that qty changed so user knows to recalculate
-				if (oldVal && newVal !== oldVal && this.operations.length) {
-					this.qtyChanged = true;
-				}
-			},
-		},
 		mounted() { this.loadUoms(); this.loadFromUrl(); },
 		methods: {
 			loadUoms() {
@@ -176,9 +169,9 @@ function bb_mount_app(el) {
 				self.extraMaterials= [];
 				self.baseMat = ''; self.baseMatName = '';
 
-				// ALWAYS load fresh quantities from CB (never use saved config for qtys)
-				// saved config customisations (SFG names, split points, materials) are overlaid after
-				if (self.calcBreakdown && self.mfgQty) {
+				self.sheetData = {};
+				self.loadedCB = '';
+				if (self.calcBreakdown) {
 					self.loadBomData();
 				} else {
 					frappe.show_alert({ message: 'No CB linked for ' + self.selectedFG + '. Set "Global CB" or click 🔍.', indicator: 'orange' }, 6);
@@ -292,7 +285,7 @@ function bb_mount_app(el) {
 							args: {
 								fg_item:         self.selectedFG,
 									calculation_breakdown: self.calcBreakdown,
-									overrides: JSON.stringify(self.drivers),
+									overrides: self.bomOverrides(),
 								mfg_qty:         self.mfgQty,
 								operations:      JSON.stringify(self.operations),
 								extra_materials: JSON.stringify(self.extraMaterials),
@@ -322,7 +315,7 @@ function bb_mount_app(el) {
 					if (!fg.calculation_breakdown) fg.calculation_breakdown = self.globalCB;
 				});
 				// If current FG has no CB, load now
-				if (!self.calcBreakdown && self.selectedFG && self.mfgQty) {
+				if (!self.calcBreakdown && self.selectedFG) {
 					self.calcBreakdown = self.globalCB;
 					self.loadBomData();
 				}
@@ -361,7 +354,7 @@ function bb_mount_app(el) {
 									self.fgItems.forEach(function (fg) { fg.calculation_breakdown = cb; });
 								}
 								self.calcBreakdown = cb;
-								if (self.mfgQty) self.loadBomData();
+								self.loadBomData();
 							},
 						});
 						d.show();
@@ -375,25 +368,59 @@ function bb_mount_app(el) {
 				});
 			},
 
-			loadBomData(preserveOrder, useDrivers) {
+			bomOverrides() {
+				return JSON.stringify(Object.assign({}, this.drivers, { _use_saved_costing: this.fromCosting }));
+			},
+
+			// Refresh generated quantities while retaining chosen stock items, manual
+			// additions and quantities entered in a different UOM.
+			mergeMaterials(current, fresh) {
+				const remaining = (fresh || []).slice();
+				const rows = (current || []).map(function (mat) {
+					if (!mat.cost_fact) return mat;
+					const index = remaining.findIndex(r => r.cost_fact === mat.cost_fact);
+					if (index < 0) return mat;
+					const source = remaining.splice(index, 1)[0];
+					if (mat.uom && mat.uom !== source.uom) return mat;
+					return Object.assign({}, mat, { qty: source.qty, uom: source.uom });
+				});
+				return rows.concat(remaining);
+			},
+
+			loadBomData(recalculate = false, useDrivers = false) {
 				var self = this;
-				if (!self.calcBreakdown || !self.mfgQty) return;
+				if (!self.calcBreakdown || (recalculate && !(self.mfgQty > 0))) return;
+				const version = ++self.loadVersion;
+				const preserveOrder = recalculate && self.loadedCB === self.calcBreakdown;
+				self.error = '';
 				self.loading = true;
-				var args = { calculation_breakdown: self.calcBreakdown, mfg_qty: self.mfgQty, fg_item: self.selectedFG };
-				// Only send driver overrides once the user has edited them (else the CB's own values are used).
-				if (useDrivers) args.overrides = JSON.stringify(self.drivers);
+				var args = { calculation_breakdown: self.calcBreakdown, fg_item: self.selectedFG, recalculate: recalculate ? 1 : 0 };
+				if (recalculate) args.mfg_qty = self.mfgQty;
+				if (preserveOrder && (useDrivers || self.driversDirty || !self.fromCosting)) args.overrides = JSON.stringify(self.drivers);
 				frappe.call({
 					method: API.getBomData,
 					args: args,
 					callback: function (r) {
+						if (version !== self.loadVersion) return;
 						self.loading = false;
 						if (!r.message) return;
 						var d = r.message;
-						self.qtyChanged = false;
+						self.mfgQty = d.mfg_qty;
+						self.loadedCB = args.calculation_breakdown;
+						self.fromCosting = !!d.from_costing;
+						self.costingQty = d.costing_qty;
+						self.breakdownQtys = d.breakdown_qtys || [];
 						self.driversDirty = false;
+						if (d.needs_recalculation) {
+							self.error = 'No saved sheet or reel quantities. Click Recalculate to calculate them.';
+							self.operations = [];
+							self.sheetData = {};
+							self.loadedCB = '';
+							return;
+						}
 						// Seed the editable drivers from the effective calculation.
 						if (d.pricing_type) self.pricingType = d.pricing_type;
-						if (d.drivers && !useDrivers) { self.drivers = Object.assign({}, self.drivers, d.drivers); self.driversDirty = false; }
+						if (d.drivers) self.drivers = d.drivers;
 						var ops = self.ensureOperationKeys(d.operations || []);
 						ops.forEach(function (op) {
 							if (!Array.isArray(op.materials))          op.materials = [];
@@ -408,14 +435,13 @@ function bb_mount_app(el) {
 						self.baseMatUom  = d.base_material_uom  || 'Nos';
 
 						// ── Recalculate WITHOUT changing the arranged order ──
-						// Merge fresh quantities/rates into the existing ops (matched by
-						// spec_name); keep the current order, markers, SFG names, materials.
+						// Repeated specs and manual operations must remain independent.
 						if (preserveOrder && self.operations.length) {
-							var freshMap = {};
-							ops.forEach(function (fo) { if (!(fo.spec_name in freshMap)) freshMap[fo.spec_name] = fo; });
+							var freshMap = new Map(ops.map(op => [op.operation_key, op]));
 							self.operations.forEach(function (op) {
-								var fo = freshMap[op.spec_name];
+								var fo = freshMap.get(op.operation_key);
 								if (!fo) return;
+								op.materials = self.mergeMaterials(op.materials, fo.materials);
 								op.input_qty    = fo.input_qty;
 								op.input_uom    = fo.input_uom;
 								op.output_qty   = fo.output_qty;
@@ -448,6 +474,7 @@ function bb_mount_app(el) {
 							method: API.loadBomConfig,
 							args:   { fg_item: self.selectedFG },
 							callback: function (rc) {
+								if (version !== self.loadVersion) return;
 								if (!rc.message || !rc.message.operations) return;
 								var rawSavedOps = rc.message.operations || [];
 								var legacySavedOps = rawSavedOps.filter(function (op) { return !op.operation_key; });
@@ -466,7 +493,7 @@ function bb_mount_app(el) {
 									if (saved.common_sfg_point)  op.common_sfg_point = true;
 									if (saved.output_is_fg)      op.output_is_fg = true;
 									if (Array.isArray(saved.materials) && saved.materials.length)
-										op.materials = saved.materials;
+										op.materials = self.mergeMaterials(saved.materials, op.materials);
 									// Use 'in' so explicit false/empty from saved config wins over spec defaults
 									if ('exclude_from_bom' in saved)            op.exclude_from_bom            = saved.exclude_from_bom;
 									if ('erp_operation' in saved)               op.erp_operation               = saved.erp_operation;
@@ -492,7 +519,7 @@ function bb_mount_app(el) {
 							},
 						});
 					},
-					error: function () { self.loading = false; },
+					error: function () { if (version === self.loadVersion) self.loading = false; },
 				});
 			},
 
@@ -817,7 +844,7 @@ function bb_mount_app(el) {
 						args: {
 							fg_items:        JSON.stringify(self.selectedFGs),
 							calculation_breakdown: self.calcBreakdown,
-							overrides: JSON.stringify(self.drivers),
+							overrides: self.bomOverrides(),
 							cost_item:       self.costItem || '',
 							mfg_qty:         self.mfgQty,
 							operations:      JSON.stringify(self.operations),
@@ -866,7 +893,7 @@ function bb_mount_app(el) {
 						args: {
 							fg_item:          self.selectedFG,
 							calculation_breakdown: self.calcBreakdown,
-							overrides: JSON.stringify(self.drivers),
+							overrides: self.bomOverrides(),
 							mfg_qty:          self.mfgQty,
 							operations:       JSON.stringify(self.operations),
 							extra_materials:  JSON.stringify(self.extraMaterials),
@@ -988,11 +1015,14 @@ function bb_mount_app(el) {
       <div class="bb-card-title-row">
         <div class="bb-card-title">
           {{ pricingType === 'Flexo' ? 'Reel Requirements' : 'Sheet Requirements' }}
-          <span class="bb-hint" style="margin-left:6px">calculated at mfg qty {{ fmtN(mfgQty) }}</span>
+          <span class="bb-hint" style="margin-left:6px">{{ fromCosting ? 'Saved costing' : 'Recalculated' }} · Qty {{ fmtN(itemQty) }}</span>
         </div>
         <button class="bb-btn bb-btn-sm" @click="sheetExpanded = !sheetExpanded">{{ sheetExpanded ? '▴' : '▾' }}</button>
       </div>
       <div v-show="sheetExpanded" style="padding:12px 14px">
+        <div class="bb-hint" v-if="breakdownQtys.length" style="margin-bottom:8px">
+          Costing qty {{ fmtN(costingQty) }} · Run quantities {{ breakdownQtys.map(q => fmtN(q)).join(' + ') }}
+        </div>
         <div class="bb-sheet-grid" v-if="pricingType !== 'Flexo'">
           <div class="bb-sheet-kv">
             <div class="bb-sheet-lbl">Cut Sheet Ups</div>

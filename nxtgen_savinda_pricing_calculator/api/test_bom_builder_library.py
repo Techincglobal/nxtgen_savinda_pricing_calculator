@@ -60,7 +60,7 @@ class TestBOMBuilderLibrary(unittest.TestCase):
 				patch.object(frappe.db, "get_value", return_value=""), \
 				patch.object(bom_builder, "_library_bom_inputs", return_value={"reel_width_mm": 333}), \
 				patch.object(offset_calculator, "calculate", return_value={"sheet": {"reel_area": 400, "ups": 4}, "cost_rows": []}):
-				result = bom_builder.get_bom_data("CB", 1000, "FG", overrides)
+				result = bom_builder.get_bom_data("CB", 1000, "FG", overrides, recalculate=1)
 				self.assertEqual(result["drivers"]["product_length_mm"], expected)
 				self.assertEqual(result["drivers"]["reel_length_m"], 1124)
 
@@ -91,7 +91,7 @@ class TestBOMBuilderLibrary(unittest.TestCase):
 		with patch.object(frappe, "get_doc", return_value=cb), patch.object(frappe.db, "get_value", return_value=""), patch.object(
 			bom_builder, "_library_bom_inputs", return_value={"no_of_ups":8,"cut_sheet_l":15.5,"cut_sheet_w":21.5}), patch.object(
 			offset_calculator, "calculate", side_effect=calculate), patch.object(offset_calculator, "_get_config", return_value={"offset_wastage_pct":.05,"offset_wastage_min":500}):
-			result = bom_builder.get_bom_data("CB-TEST", 1000, "FG-TEST", overrides)
+			result = bom_builder.get_bom_data("CB-TEST", 1000, "FG-TEST", overrides, recalculate=1)
 		return result, seen
 
 	def test_sheet_counts_are_recalculated_from_library_ups(self):
@@ -170,7 +170,7 @@ class TestBOMBuilderLibrary(unittest.TestCase):
 				patch.object(bom_builder, "_library_bom_inputs", return_value={}), \
 				patch.object(offset_calculator, "_get_config", return_value={"flexo_wastage": [(99, 0, .2)]}), \
 				patch.object(offset_calculator, "calculate", side_effect=calculate):
-				result = bom_builder.get_bom_data("CB", 10000, "FG")
+				result = bom_builder.get_bom_data("CB", 10000, "FG", recalculate=1)
 			self.assertAlmostEqual(result["base_material_qty"], expected)
 			self.assertEqual(result["base_material_uom"], uom)
 			self.assertEqual(result["after_print_qty"], 240)

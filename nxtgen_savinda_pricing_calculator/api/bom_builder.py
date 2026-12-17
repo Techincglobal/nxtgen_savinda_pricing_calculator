@@ -3,7 +3,7 @@ BOM Builder API — serves the BOM Builder custom page.
 Handles context loading, quantity recalculation, and ERPNext BOM creation.
 """
 import json
-import copy
+from decimal import Decimal
 import re
 import frappe
 from frappe.utils import flt, cint
@@ -104,31 +104,35 @@ def _validate_flexo_flow(operations):
 
 
 def _bom_calc_field_values(fg_item, calculation_breakdown=None, overrides=None, mfg_qty=None):
-	"""Library-first costing/planning variables to stamp on the BOM's
+	"""Reviewed costing/planning variables to stamp on the BOM's
 	Calculation Details section — used to compute sheet counts in the Production Plan."""
 	cb = calculation_breakdown or _find_cb_for_fg(fg_item)
 	if not cb:
 		return {}
 	d = jt_api._cb_fields(cb)
-	form = (json.loads(d.get("ui_state") or "{}") or {}).get("form") or {}
-	form = dict(form)
+	state = json.loads(d.get("ui_state") or "{}") or {}
+	form = dict(state.get("form") or {})
 	for key in ("cut_sheet_l_2", "cut_sheet_w_2"):
 		form.setdefault(key, flt(d.get(key)))
-	inputs = _library_bom_inputs(fg_item, d.get("pricing_type") or "Offset")
 	if isinstance(overrides, str):
 		overrides = json.loads(overrides or "{}")
-	inputs.update({key: value for key, value in (overrides or {}).items() if value not in (None, "")})
+	overrides = dict(overrides or {})
+	use_saved = overrides.pop("_use_saved_costing", False)
+	inputs = {} if use_saved else _library_bom_inputs(fg_item, d.get("pricing_type") or "Offset")
+	inputs.update({key: value for key, value in overrides.items() if value not in (None, "")})
 	form.update(inputs)
 	if mfg_qty is not None:
 		form["item_qty"] = flt(mfg_qty)
-		form.pop("breakdown_qtys", None)
 		d["item_qty"] = flt(mfg_qty)
 	for field, value in inputs.items():
 		d[{"cut_sheet_w": "cut_sheetw", "reel_width_mm": "_reel_width"}.get(field, field)] = value
 	pricing_type = d.get("pricing_type") or form.get("pricing_type") or "Offset"
 	if pricing_type == "Flexo":
 		from nxtgen_savinda_pricing_calculator.api.offset_calculator import _calc_flexo
-		sheet = _calc_flexo(form)
+		if use_saved:
+			sheet = (state.get("calc_result") or state.get("calc") or {}).get("sheet") or {}
+		else:
+			sheet = _calc_flexo(form)
 		d["_reel_length"] = sheet.get("reel_length") or 0
 		d["_reel_width"] = form.get("reel_width_mm") or 0
 		d["no_of_ups"] = sheet.get("ups") or 0
@@ -467,10 +471,40 @@ def _bom_material_row(material, quantity):
 		"rate": flt(material.get("rate", 0))}
 
 
+def _builder_splits(form, quantity=None):
+	"""Allocate the new total by the original run weights, largest remainders first."""
+	if form.get("board_count_mode") == "Required" or form.get("pricing_type") == "Flexo":
+		return []
+	runs = [flt(q) for q in form.get("breakdown_qtys") or [] if flt(q) > 0]
+	if not runs or quantity is None or quantity == sum(runs):
+		return runs
+	weights = [Decimal(str(q)) for q in runs]
+	total = sum(weights)
+	# Whole pieces stay whole. Preserve fractional quantities at the entered precision.
+	target = Decimal(str(quantity)).normalize()
+	scale = 10 ** max(0, -target.as_tuple().exponent)
+	units = int(target * scale)
+	shares = [units * weight / total for weight in weights]
+	counts = [int(share) for share in shares]
+	order = sorted(range(len(shares)), key=lambda i: shares[i] - counts[i], reverse=True)
+	for i in order[:units - sum(counts)]:
+		counts[i] += 1
+	return [n / scale for n in counts if n]
+
+
+def _saved_sheet(cb, result):
+	"""Older Offset records can have saved quantities only on the document."""
+	sheet = dict(result.get("sheet") or {})
+	for field in ("cut_sheet_ups", "cut_sheet_qty", "wastage", "req_cut_sheets", "full_sheet_qty"):
+		if field not in sheet and cb.get(field) is not None:
+			sheet[field] = flt(cb.get(field))
+	return sheet
+
+
 @frappe.whitelist()
-def get_bom_data(calculation_breakdown, mfg_qty, fg_item="", overrides=None):
+def get_bom_data(calculation_breakdown, mfg_qty=None, fg_item="", overrides=None, recalculate=0):
 	"""
-	Recalculate at mfg_qty and return:
+	Open the saved costing, or explicitly recalculate at mfg_qty. Return:
 	  • operations   — ALL selected specs with SFG chain pre-populated, ordered by the
 	                   spec's BOM Operation Order (bom_sequence)
 	  • raw_materials — base material + other material rows at mfg_qty
@@ -485,53 +519,49 @@ def get_bom_data(calculation_breakdown, mfg_qty, fg_item="", overrides=None):
 	"""
 	from nxtgen_savinda_pricing_calculator.api.offset_calculator import calculate
 
-	mfg_qty = flt(mfg_qty) or 1
 	if isinstance(overrides, str):
 		overrides = frappe.parse_json(overrides) or {}
 	overrides = overrides or {}
+	recalculate = bool(cint(recalculate) or overrides)
 	cb      = frappe.get_doc("Calculation Breakdown", calculation_breakdown)
 
-	state = {}
 	try:
 		state = json.loads(cb.ui_state or "{}")
-	except Exception:
-		pass
+	except (TypeError, ValueError):
+		frappe.throw("Cannot read the saved costing. Check the selected Calculation Breakdown.")
 
 	form           = state.get("form", {}) or {}
+	pricing_type = (form.get("pricing_type") or cb.pricing_type or "Offset").strip()
+	form["pricing_type"] = pricing_type
+	saved = state.get("calc_result") or state.get("calc") or {}
+	costing_qty = flt(cb.get("item_qty") or form.get("item_qty") or (saved.get("pricing") or {}).get("item_qty"))
+	mfg_qty = flt(mfg_qty) if recalculate else costing_qty
+	if mfg_qty <= 0:
+		frappe.throw("Enter a positive manufacturing quantity." if recalculate else "The costing has no order quantity.")
+	splits = _builder_splits(form, mfg_qty if recalculate else None)
+	form["item_qty"] = mfg_qty
+	form["breakdown_qtys"] = splits
 	for key in ("cut_sheet_l_2", "cut_sheet_w_2"):
 		form.setdefault(key, flt(cb.get(key)))
 	selected_specs = state.get("selected_specs", []) or []
-	# Precedence: explicit builder edits > library > original saved calculation.
-	form.update(_library_bom_inputs(fg_item, (form.get("pricing_type") or cb.pricing_type or "Offset").strip()))
-	state["form"] = form
+	form.setdefault("base_material", cb.get("base_material") or "")
+	if recalculate:
+		form.update(_library_bom_inputs(fg_item, pricing_type))
+		for key, value in overrides.items():
+			if key not in ("item_qty", "breakdown_qtys", "board_count_mode", "pricing_type") and value not in (None, ""):
+				form[key] = value
+		state["form"] = form
+		if splits:
+			# A fixed overall override would replace the per-run waste and rounding.
+			(state.get("sheet_overrides") or {}).pop("wastage", None)
+		calc_result = calculate(json.dumps(state))
+		sheet = calc_result["sheet"]
+	else:
+		calc_result = saved
+		sheet = _saved_sheet(cb, saved)
+		if not sheet.get("reel_area" if pricing_type == "Flexo" else "full_sheet_qty"):
+			return {"needs_recalculation": True, "mfg_qty": mfg_qty, "operations": []}
 
-	# Editable calculation drivers + variant inputs override the stored calculation. Applied
-	# to the base form (so base-material resolution below sees them) BEFORE the deepcopy, so
-	# calculate() recomputes the whole sheet math + material consumption via the real formulas.
-	# Any calculator form field may be adjusted (except item_qty, which is driven by mfg_qty).
-	for _k, _v in overrides.items():
-		if _k in ("item_qty", "breakdown_qtys"):
-			continue
-		if _v not in (None, ""):
-			form[_k] = _v
-
-	pricing_type   = (form.get("pricing_type") or cb.pricing_type or "Offset").strip()
-
-	# ── Recalculate at mfg_qty ────────────────────────────────
-	payload = copy.deepcopy(state)
-	if payload.get("form"):
-		payload["form"]["item_qty"] = mfg_qty
-		payload["form"].pop("breakdown_qtys", None)
-
-	try:
-		calc_result = calculate(json.dumps(payload))
-	except Exception as e:
-		if form.get("cut_sheet_l_2") or form.get("cut_sheet_w_2"):
-			raise  # Never build an uneven-layout BOM from empty calculation results.
-		frappe.log_error(title="BOM Builder calc error", message=str(e))
-		calc_result = {}
-
-	sheet      = calc_result.get("sheet", {}) or {}
 	cost_rows  = calc_result.get("cost_rows", []) or []
 
 	# ── Base material ─────────────────────────────────────────
@@ -673,19 +703,19 @@ def get_bom_data(calculation_breakdown, mfg_qty, fg_item="", overrides=None):
 								and (cr.get("cost_group") or "").lower() == "material"
 								and cr.get("selected_item") != base_mat
 								and (cr.get("selected_item_name") == ink_name
-								     or cr.get("selected_item") == ink_erp_item)):
+								     or (ink_erp_item and cr.get("selected_item") == ink_erp_item))):
 							ink_qty = flt(cr.get("req_qty", 0))
 							break
 					# Fallback: calculate from consumption_per_sqinch (Offset)
-					if ink_qty == 0 and pricing_type == "Offset":
+					if recalculate and ink_qty == 0 and pricing_type == "Offset":
 						consumption = flt(frappe.db.get_value("Offset Ink", ink_name, "consumption_per_sqinch") or 0)
 						if consumption:
 							cs_l   = flt(form.get("cut_sheet_l", 0))
 							cs_w   = flt(form.get("cut_sheetw", 0)) or flt(form.get("cut_sheet_w", 0))
-							cs_qty = flt(sheet.get("cut_sheet_qty", 0))
+							cs_qty = req_cut_sheets
 							ink_qty = cs_l * cs_w * cs_qty * consumption * (ink_pct / 100)
 					# Fallback: consumption_per_sqm (Flexo)
-					if ink_qty == 0 and pricing_type == "Flexo":
+					if recalculate and ink_qty == 0 and pricing_type == "Flexo":
 						consumption = flt(frappe.db.get_value("Offset Ink", ink_name, "consumption_per_sqm") or 0)
 						if consumption:
 							ink_qty = flt(sheet.get("reel_area", 0)) * consumption * (ink_pct / 100)
@@ -749,17 +779,17 @@ def get_bom_data(calculation_breakdown, mfg_qty, fg_item="", overrides=None):
 						if (cr.get("spec_name") == spec_name
 								and (cr.get("cost_group") or "").lower() == "material"
 								and (cr.get("selected_item_name") == ink_name
-								     or cr.get("selected_item") == ink_erp_item)):
+								     or (ink_erp_item and cr.get("selected_item") == ink_erp_item))):
 							ink_qty = flt(cr.get("req_qty", 0))
 							break
-					if ink_qty == 0 and pricing_type == "Offset":
+					if recalculate and ink_qty == 0 and pricing_type == "Offset":
 						consumption = flt(frappe.db.get_value("Offset Ink", ink_name, "consumption_per_sqinch") or 0)
 						if consumption:
 							cs_l   = flt(form.get("cut_sheet_l", 0))
 							cs_w   = flt(form.get("cut_sheetw", 0)) or flt(form.get("cut_sheet_w", 0))
-							cs_qty = flt(sheet.get("cut_sheet_qty", 0))
+							cs_qty = req_cut_sheets
 							ink_qty = cs_l * cs_w * cs_qty * consumption * (ink_pct / 100)
-					if ink_qty == 0 and pricing_type == "Flexo":
+					if recalculate and ink_qty == 0 and pricing_type == "Flexo":
 						consumption = flt(frappe.db.get_value("Offset Ink", ink_name, "consumption_per_sqm") or 0)
 						if consumption:
 							ink_qty = flt(sheet.get("reel_area", 0)) * consumption * (ink_pct / 100)
@@ -823,6 +853,9 @@ def get_bom_data(calculation_breakdown, mfg_qty, fg_item="", overrides=None):
 		"operations":         operations,
 		"raw_materials":      [],
 		"sheet":              sheet,
+		"from_costing":       not recalculate,
+		"costing_qty":        costing_qty,
+		"breakdown_qtys":     splits,
 		"mfg_qty":            mfg_qty,
 		"item_qty":           mfg_qty,    # canonical order quantity (used at split point)
 		"after_print_qty":    round(after_print_qty, 4),
