@@ -712,7 +712,10 @@ def _retire_sales_order_npd_workflow():
 
 def _custom_field_definitions():
 	"""Schema owned by this app; shared by installation, upgrades and verification."""
+	from nxtgen_savinda_pricing_calculator.api.gang_printing import allocation_fields
 	return {
+		"Production Planning Item": allocation_fields("bom_no"),
+		"Flexo Production Planning Item": allocation_fields("bom_no"),
 		"Gift Box Types": [{'fieldname': 'custom_quantity_type', 'label': 'Quantity Type', 'fieldtype': 'Select', 'options': '\nExact\nRange', 'insert_after': 'quantity', 'read_only': 0}, {'fieldname': 'custom_min_qty', 'label': 'Requested Minimum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_quantity_type', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}, {'fieldname': 'custom_max_qty', 'label': 'Requested Maximum Qty', 'fieldtype': 'Float', 'insert_after': 'custom_min_qty', 'depends_on': "eval:doc.custom_quantity_type=='Range'", 'read_only': 0}] + [
 			{"fieldname": "custom_no_of_colors", "label": "No. of Colors", "fieldtype": "Int", "insert_after": "quantity", "in_list_view": 1, "non_negative": 1, "description": "0 means unprinted."},
 		],
@@ -996,6 +999,7 @@ def _custom_field_definitions():
 			# BOM: costing/planning variables copied from the Calculation Breakdown at BOM-build time,
 			# so the Production Plan can compute sheet counts without re-resolving the calculation.
 			"BOM": [
+				*allocation_fields("custom_bom_remark", bom=True),
 				{"fieldname": "custom_calc_section", "label": "Calculation Details", "fieldtype": "Section Break", "insert_after": "items", "collapsible": 1, "description": "Costing/planning variables from the Calculation Breakdown (No. of Ups, Colors, Cuts, sheet sizes) — used to compute sheet counts in the Production Plan."},
 				{"fieldname": "custom_calculation_breakdown", "label": "Calculation Breakdown", "fieldtype": "Link", "options": "Calculation Breakdown", "insert_after": "custom_calc_section", "read_only": 1, "allow_on_submit": 1},
 				{"fieldname": "custom_pricing_type", "label": "Pricing Type", "fieldtype": "Data", "insert_after": "custom_calculation_breakdown", "read_only": 1, "allow_on_submit": 1},

@@ -91,6 +91,7 @@ doc_events = {
 		"before_submit": [
 			"nxtgen_savinda_pricing_calculator.api.production_plan.validate_ticket_item_exp_dates",
 			"nxtgen_savinda_pricing_calculator.api.production_plan.validate_packing_details",
+			"nxtgen_savinda_pricing_calculator.api.gang_printing.validate_plan",
 		],
 		"on_update": "nxtgen_savinda_pricing_calculator.api.production_plan.on_production_plan_update",
 	},

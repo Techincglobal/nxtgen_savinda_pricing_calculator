@@ -168,6 +168,50 @@ class TestBOMBuilderSubmission(unittest.TestCase):
 		for name in result["fg_boms"]:
 			self.assertEqual(self.docs[name].items[0].qty, .024)
 
+	def test_gang_creates_one_shared_batch_and_separate_label_boms(self):
+		from nxtgen_savinda_pricing_calculator.api import gang_printing
+		from nxtgen_savinda_pricing_calculator.api.test_gang_printing import sample_run
+		self.flexo.return_value = True
+		ops = self.flexo_operations()
+		ops[0].update(input_item_code="FILM", input_qty=550.6562, output_qty=2202.6248, time_in_mins=30)
+		ops[1].update(output_is_fg=True, time_in_mins=20)
+		with patch.object(gang_printing, "prepare", return_value=sample_run()), patch.object(api, "_create_sfg_item"):
+			result = api.create_multi_bom(["FRONT", "BACK"], "CI", 60000, ops, [],
+				calculation_breakdown="TOGETHER", gang={"id": "G1"})
+		self.assertEqual(len(result["created_boms"]), 3)
+		self.assertEqual(self.docs["BOM-1"].quantity, 2202.6248)
+		self.assertEqual(self.docs["BOM-1"].items[0].qty, 550.6562)
+		self.assertEqual(self.docs["BOM-1"].operations[0].time_in_mins, 30)
+		for name in result["fg_boms"]:
+			fg = self.docs[name]
+			self.assertEqual(fg.quantity, 30000)
+			self.assertEqual(fg.items[0].bom_no, "BOM-1")
+			self.assertAlmostEqual(fg.items[0].qty, 1101.3124)
+			self.assertAlmostEqual(fg.custom_gang_material_qty, 275.3281)
+			self.assertEqual(fg.operations[0].time_in_mins, 10)
+		self.commit.assert_not_called()
+
+	def test_gang_with_all_operations_shared_has_no_zero_time_assembly(self):
+		from nxtgen_savinda_pricing_calculator.api import gang_printing
+		from nxtgen_savinda_pricing_calculator.api.test_gang_printing import sample_run
+		self.flexo.return_value = True
+		ops = self.flexo_operations()
+		for op in ops:
+			op.update(common_sfg_point=False, output_qty=2202.6248, time_in_mins=60)
+		ops[0].update(input_item_code="FILM", input_qty=550.6562, input_uom="sqmt")
+		with patch.object(gang_printing, "prepare", return_value=sample_run()), patch.object(api, "_create_sfg_item"):
+			result = api.create_multi_bom(["FRONT", "BACK"], "CI", 60000, ops, [],
+				calculation_breakdown="TOGETHER", gang={"id": "G1"})
+		self.assertEqual(len(result["created_boms"]), 4)
+		self.assertEqual(len(result["fg_boms"]), 2)
+		for name in result["fg_boms"]:
+			fg = self.docs[name]
+			self.assertFalse(fg.with_operations)
+			self.assertEqual(fg.operations, [])
+			self.assertEqual(fg.items[0].bom_no, "BOM-2")
+			self.assertAlmostEqual(fg.items[0].qty, 1101.3124)
+			self.assertEqual(fg.docstatus, 1)
+
 	def test_dependency_order_is_bottom_up_even_if_names_are_reversed(self):
 		docs = {"TOP": Mock(item="FG", items=[frappe._dict(item_code="SFG")]),
 			"BOTTOM": Mock(item="SFG", items=[frappe._dict(item_code="PAPER")])}

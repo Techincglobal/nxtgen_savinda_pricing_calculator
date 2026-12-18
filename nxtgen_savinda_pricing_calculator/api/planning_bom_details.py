@@ -5,7 +5,7 @@ import math
 import frappe
 from frappe.utils import cint, flt
 
-from nxtgen_savinda_pricing_calculator.api import job_ticket
+from nxtgen_savinda_pricing_calculator.api import job_ticket, gang_printing
 from nxtgen_savinda_pricing_calculator.api.bom_builder import _library_bom_inputs, _library_sheet_size
 from nxtgen_savinda_pricing_calculator.api.offset_calculator import _get_config, _flexo_wastage_settings, _flexo_printable_margin
 
@@ -80,6 +80,17 @@ def planning_row_details(fg_item, bom_no, quantity, pricing_type="Offset", plann
 	out = {"item_name": frappe.db.get_value("Item", fg_item, "item_name") or fg_item,
 		"cost_item": ctx.get("cost_item") or "", "calculation_breakdown": cb_name,
 		"bom_no": bom_no or "", "base_material": (base or cb.get("base_material") or "") if planning_type != "Assembly" else ""}
+	out.update(gang_printing.plan_values(bom, qty, pricing_type == "Flexo"))
+	if out.get("custom_is_gang_printing"):
+		out.update(ups=bom.custom_no_of_ups, base_material=bom.custom_base_material)
+		if pricing_type == "Flexo":
+			out.update(_flexo_library_details(fg_item))
+			out["size"] = bom.get("custom_carton_size") or form.get("carton_size") or ""
+			out["slit_width"] = out.get("slit_width") or bom.get("custom_slit_width") or form.get("slit_width") or ""
+		else:
+			out.update(cuts=bom.custom_no_of_cuts, full_sheet_size=bom.custom_full_sheet_size,
+				cut_sheet_size=bom.custom_cut_sheet_size)
+		return out
 	if pricing_type != "Flexo":
 		ups, cuts = cint(form.get("no_of_ups")), max(cint(form.get("no_of_cuts")) or 1, 1)
 		cut_ups = cint(bom.get("custom_cut_sheet_ups")) if bom else 0

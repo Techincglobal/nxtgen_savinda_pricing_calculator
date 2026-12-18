@@ -10,7 +10,7 @@ class TestBOMBuilderMaterials(unittest.TestCase):
 	def test_uoms_come_from_permission_aware_master_list(self):
 		with patch.object(frappe, "get_list", return_value=["Kg", "Nos"]) as query:
 			self.assertEqual(bom_builder.get_uoms(), ["Kg", "Nos"])
-		query.assert_called_once_with("UOM", pluck="name", order_by="name asc", limit_page_length=0)
+		query.assert_called_once_with("UOM", filters={"enabled": 1}, pluck="name", order_by="name asc", limit_page_length=0)
 
 	def test_selected_uom_preserves_quantity_and_converts_stock_quantity(self):
 		with patch.object(frappe.db, "exists", return_value=True), patch.object(

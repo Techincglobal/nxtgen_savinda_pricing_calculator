@@ -76,7 +76,9 @@ def _planning_base_material_requirements(doc):
 		base_material = row.get("base_material") or _base_material_for_calculation(row.get("calculation_breakdown"))
 		if not base_material:
 			continue
-		if is_flexo:
+		if row.get("custom_is_gang_printing"):
+			qty = flt(row.get("custom_gang_material_qty"))
+		elif is_flexo:
 			qty = flt(row.get("reel_area"))
 		else:
 			cuts = max(cint(row.get("cuts")) or 1, 1)
@@ -122,6 +124,10 @@ def get_items_for_material_requests(doc, warehouses=None, get_parent_warehouse_d
 
 	rows = erpnext_get_items(doc, warehouses=warehouses, get_parent_warehouse_data=get_parent_warehouse_data) or []
 	plan = frappe._dict(json.loads(doc)) if isinstance(doc, str) else frappe._dict(doc or {})
+	field = "custom_flexo_planning" if plan.get("custom_pricing_type") == "Flexo" else "custom_offset_planning"
+	if any(r.get("custom_is_gang_printing") for r in plan.get(field) or []):
+		from nxtgen_savinda_pricing_calculator.api.gang_printing import validate_plan
+		validate_plan(plan)
 	requirements = _planning_base_material_requirements(plan)
 	if not requirements:
 		return rows
@@ -1265,9 +1271,12 @@ def _refresh_manual_planning_rows(doc, force=False):
 			continue
 		bom = row.get("bom_no") or _active_bom_for_item(fg)
 		values = planning_row_details(fg, bom, row.get("qty"), pricing, row.get("planning_type") or "Manufacture")
-		if pricing != "Flexo":
+		if values.get("custom_is_gang_printing"):
+			# ERPNext should plan shared SFGs together, with separate final FGs.
+			doc.combine_sub_items = 1
+		elif pricing != "Flexo":
 			_preserve_offset_sheet_edits(row, old_rows.get(row.get("name")), values, force)
-		if pricing == "Flexo":
+		else:
 			old = old_rows.get(row.get("name"))
 			# Keep a reviewed area/width on normal saves. Driver changes still recompute.
 			if not force and ((old and all(row.get(k) == old.get(k) for k in ("fg_item", "bom_no", "qty")))
@@ -1284,7 +1293,7 @@ def _refresh_manual_planning_rows(doc, force=False):
 	# A popup-consolidated run keeps one set of sheet requirements after normal
 	# row refresh. Other row-specific fields (cuts, ups, sizes, BOM) stay intact.
 	if pricing != "Flexo" and doc.get("custom_ticket_type") != "NPD":
-		group = [row for row in doc.get(field) or [] if cint(row.get("consolidated_run"))]
+		group = [row for row in doc.get(field) or [] if cint(row.get("consolidated_run")) and not row.get("custom_is_gang_printing")]
 		if group:
 			first = group[0]
 			values = planning_row_details(first.get("fg_item"), first.get("bom_no") or _active_bom_for_item(first.get("fg_item")),
@@ -1394,6 +1403,9 @@ def on_production_plan_before_save(doc, method=None):
 	except Exception:
 		frappe.log_error(frappe.get_traceback(), "production_plan stamp planning line fields failed")
 	_refresh_manual_planning_rows(doc)
+	if doc.get("workflow_state") in ("Supply Chain Validation", "Approved"):
+		from nxtgen_savinda_pricing_calculator.api.gang_printing import validate_plan
+		validate_plan(doc)
 
 
 def _stamp_planning_line_fields(doc):
@@ -1513,7 +1525,7 @@ def get_manufacture_fg_list(production_plan):
 		}
 		for field in _TICKET_GEOM_FIELDS:
 			line[field] = tl.get(field)
-		line.update({"batch_no": tl.get("batch_no"), "pack_date": tl.get("pack_date"), "exp_date": tl.get("exp_date")})
+		line.update({"bom_no": tl.get("bom_no"), "batch_no": tl.get("batch_no"), "pack_date": tl.get("pack_date"), "exp_date": tl.get("exp_date")})
 		out.append(line)
 	if not out:
 		# Native plan without ticket items — fall back to the source lines.
@@ -1530,7 +1542,7 @@ def get_manufacture_fg_list(production_plan):
 				}
 				for field in _TICKET_GEOM_FIELDS:
 					line[field] = tl.get(field)
-				line.update({"batch_no": tl.get("batch_no"), "pack_date": tl.get("pack_date"), "exp_date": tl.get("exp_date")})
+				line.update({"bom_no": tl.get("bom_no"), "batch_no": tl.get("batch_no"), "pack_date": tl.get("pack_date"), "exp_date": tl.get("exp_date")})
 				out.append(line)
 	return out
 
@@ -1609,6 +1621,10 @@ def add_planning_items(production_plan, selections, consolidate=0):
 	for i, sel in enumerate(selections):
 		cb = sel.get("calculation_breakdown")
 		qty = flt(sel.get("qty"))
+		gang = _gang_planning_row(sel, qty) if not npd_mode else None
+		if gang:
+			pp.append(field, gang)
+			continue
 		pd = _plan_print_data(cb, qty, pricing)
 		row = {
 			"fg_item": sel.get("fg_item") or "",
@@ -1657,6 +1673,16 @@ def _active_bom_for_item(item_code):
 	)
 
 
+def _gang_planning_row(ticket, qty):
+	"""Gang SFGs belong in ERPNext Sub Assembly Items, never as an additional FG demand."""
+	fg = ticket.get("fg_item")
+	bom = ticket.get("bom_no") or (_active_bom_for_item(fg) if fg else "")
+	if not bom or not frappe.db.exists("BOM", {"name": bom, "item": fg, "custom_is_gang_printing": 1}):
+		return None
+	return dict(fg_item=fg, qty=qty, bom_no=bom, planning_type="Manufacture",
+		**{key: ticket.get(key) for key in ("pack_date", "exp_date", "batch_no", "product_code")})
+
+
 def _bom_manufacturing_components(item_code, required_qty):
 	"""Return direct, first-level BOM children that are manufactured sub-assemblies."""
 	bom_name = _active_bom_for_item(item_code)
@@ -1687,6 +1713,10 @@ def add_bom_items_for_manufacture(production_plan):
 	for ticket in pp.get("custom_ticket_items") or []:
 		fg, qty = ticket.get("fg_item"), flt(ticket.get("qty")) or 1
 		bundle_source = frappe.db.get_value("Item", fg, "custom_costing_bundle") if fg else None
+		gang = _gang_planning_row(ticket, qty) if not bundle_source else None
+		if gang:
+			rows.append(gang)
+			continue
 		bundle = frappe.get_doc("Cost Sheet", bundle_source) if bundle_source else None
 		if bundle:
 			from nxtgen_savinda_pricing_calculator.api.costing_bundle import validate_assembly_bom
@@ -1824,7 +1854,9 @@ def _base_material_request_preview(pp, selections):
 		if not base_material:
 			frappe.throw("Set Base Material on Manufacturing Planning row {0}.".format(row.idx))
 		factor = fg_qty / planned_qty
-		if is_flexo:
+		if row.get("custom_is_gang_printing"):
+			qty = flt(row.get("custom_gang_material_qty")) * factor
+		elif is_flexo:
 			qty = flt(row.get("reel_area")) * factor
 		else:
 			cuts = max(cint(row.get("cuts")) or 1, 1)

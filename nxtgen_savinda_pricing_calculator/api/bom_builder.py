@@ -103,7 +103,7 @@ def _validate_flexo_flow(operations):
 			frappe.throw("Flexo SFG output must be Meter before Split and Nos from Split onward. Recalculate the builder before creating this BOM.")
 
 
-def _bom_calc_field_values(fg_item, calculation_breakdown=None, overrides=None, mfg_qty=None):
+def _bom_calc_field_values(fg_item, calculation_breakdown=None, overrides=None, mfg_qty=None, reviewed_sheet=None):
 	"""Reviewed costing/planning variables to stamp on the BOM's
 	Calculation Details section — used to compute sheet counts in the Production Plan."""
 	cb = calculation_breakdown or _find_cb_for_fg(fg_item)
@@ -129,7 +129,9 @@ def _bom_calc_field_values(fg_item, calculation_breakdown=None, overrides=None, 
 	pricing_type = d.get("pricing_type") or form.get("pricing_type") or "Offset"
 	if pricing_type == "Flexo":
 		from nxtgen_savinda_pricing_calculator.api.offset_calculator import _calc_flexo
-		if use_saved:
+		if reviewed_sheet is not None:
+			sheet = reviewed_sheet
+		elif use_saved:
 			sheet = (state.get("calc_result") or state.get("calc") or {}).get("sheet") or {}
 		else:
 			sheet = _calc_flexo(form)
@@ -142,7 +144,7 @@ def _bom_calc_field_values(fg_item, calculation_breakdown=None, overrides=None, 
 	# BOM remark entered on the costing form (Cost Sheet -> cost Item). Only stamped when set,
 	# so re-applying never wipes a remark the BOM team edited directly on the BOM.
 	vals = {}
-	ci_name = frappe.db.get_value("Item", fg_item, "custom_cost_item")
+	ci_name = fg_item and frappe.db.get_value("Item", fg_item, "custom_cost_item")
 	if ci_name:
 		remark = frappe.db.get_value("cost Item", ci_name, "bom_remark")
 		if remark:
@@ -196,6 +198,7 @@ def get_bom_context(source_type, source_name):
 	When source is Sales Order, also accept a linked quotation name for better CB lookup.
 	"""
 	fg_items = []
+	gang_sources = []
 	customer = ""
 
 	if source_type == "Product Library":
@@ -242,6 +245,7 @@ def get_bom_context(source_type, source_name):
 				"item_code":             row.item_code,
 				"item_name":             iname,
 				"qty":                   flt(row.qty),
+				"gang_id": row.get("custom_gang_id") or "",
 				"calculation_breakdown": cb,
 				"cost_item":             frappe.db.get_value("Item", row.item_code, "custom_cost_item") or "",
 			})
@@ -330,7 +334,17 @@ def get_bom_context(source_type, source_name):
 			fg_items.append({"item_code": fg, "item_name": item.get("item_name") or fg,
 				"qty": qty, "calculation_breakdown": cb, "cost_item": ci})
 
+	# A combined quotation row is a source calculation even when it has no FG.
+	quote = sq if source_type == "Savinda Quotation" else None
+	if source_type == "Sales Order" and so.get("custom_savinda_quotation"):
+		quote = frappe.get_doc("Savinda Quotation", so.custom_savinda_quotation)
+	if quote and quote.has_permission("read"):
+		for row in quote.items:
+			cb = resolve_breakdown(row.get("cost_item"), row.get("calculation_breakdown"))
+			if cb:
+				gang_sources.append(dict(cb=cb, label=row.get("item_name") or cb, qty=flt(row.get("qty"))))
 	return {
+		"gang_sources": gang_sources,
 		"fg_items":    fg_items,
 		"customer":    customer,
 		"source_type": source_type,
@@ -619,7 +633,7 @@ def get_bom_data(calculation_breakdown, mfg_qty=None, fg_item="", overrides=None
 	# ── Build operations (ALL selected specs) ─────────────────
 	operations   = []
 	print_found  = False
-	fg_iname     = frappe.db.get_value("Item", fg_item, "item_name") or fg_item
+	fg_iname     = (frappe.db.get_value("Item", fg_item, "item_name") or fg_item) if fg_item else calculation_breakdown
 
 	for spec in selected_specs:
 		spec_name = spec.get("spec_name", "")
@@ -1452,9 +1466,10 @@ def _reuse_builder_bom(name, item, submit, child_boms):
 		child_boms[item] = name
 
 
-def _mk_qty1_bom(item_code, input_code, input_name, per_input_qty, materials, op,
-                 prev_qi=None, is_default=0, allow_reuse=True, submit=1, child_boms=None):
-	"""Create + submit one qty-1 BOM for item_code. Returns (bom_name, reused)."""
+def _make_stage_bom(item_code, input_code, input_name, input_qty, materials, op,
+                    prev_qi=None, is_default=0, allow_reuse=True, submit=1, child_boms=None,
+                    batch_qty=None, fields=None):
+	"""Input, materials and time are per unit unless a complete gang batch is supplied."""
 	if allow_reuse:
 		ex = frappe.db.get_value("BOM", {"item": item_code, "docstatus": 1, "is_active": 1},
 		                         ["name", "quantity"], as_dict=True)
@@ -1466,7 +1481,8 @@ def _mk_qty1_bom(item_code, input_code, input_name, per_input_qty, materials, op
 
 	uom = frappe.db.get_value("Item", item_code, "stock_uom") or "Nos"
 	bom = frappe.get_doc({
-		"doctype": "BOM", "item": item_code, "quantity": 1, "uom": uom,
+		"doctype": "BOM", "item": item_code, "quantity": batch_qty or 1, "uom": uom,
+		**(fields or {}),
 		"is_default": cint(is_default), "is_active": 1,
 		"with_operations": 1 if ((op.get("erp_operation") or "").strip() or (op.get("spec_name") or "").strip()) else 0,
 		"rm_cost_as_per": "Valuation Rate",
@@ -1474,7 +1490,7 @@ def _mk_qty1_bom(item_code, input_code, input_name, per_input_qty, materials, op
 	if input_code:
 		iu = frappe.db.get_value("Item", input_code, "stock_uom") or "Nos"
 		row = {"item_code": input_code, "item_name": input_name or input_code,
-		       "qty": per_input_qty or 1, "uom": iu, "stock_uom": iu}
+		       "qty": input_qty or 1, "uom": iu, "stock_uom": iu}
 		if prev_qi:
 			row["quality_inspection_template"] = prev_qi
 		bom.append("items", row)
@@ -1492,7 +1508,7 @@ def _mk_qty1_bom(item_code, input_code, input_name, per_input_qty, materials, op
 		_ws = (op.get("workstation") or "").strip() or _get_or_create_workstation(
 			(op.get("machine") or "").strip() or _op_key)
 		_hr = flt(frappe.db.get_value("Workstation", _ws, "hour_rate") or 0) if _ws else 0
-		_ot = flt(op.get("output_qty")) or 1
+		_ot = 1 if batch_qty else (flt(op.get("output_qty")) or 1)
 		_per_time = (flt(op.get("time_in_mins") or 0) / _ot) if _ot else flt(op.get("time_in_mins") or 0)
 		if _ws:
 			bom.append("operations", {"operation": opn, "workstation": _ws,
@@ -1593,7 +1609,7 @@ def _per_unit_mats(op):
 
 
 @frappe.whitelist()
-def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, is_default=0, submit=1, sfg_item_group="", calculation_breakdown=None, overrides=None):
+def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, is_default=0, submit=1, sfg_item_group="", calculation_breakdown=None, overrides=None, gang=None):
 	"""Build BOMs for several FGs of one family in one pass.
 
 	Operations up to the 🧩 Final-Common-SFG marker build ONE shared SFG chain
@@ -1607,6 +1623,8 @@ def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, 
 	fg_items = [f for f in (fg_items or []) if f]
 	if not fg_items:
 		frappe.throw("Select at least one FG item.")
+	if gang and (len(fg_items) < 2 or not cint(submit)):
+		frappe.throw("Gang printing requires at least two FGs and submitted BOMs.")
 	if len(fg_items) == 1:
 		return create_bom_chain(fg_items[0], mfg_qty, json.dumps(operations),
 		                        json.dumps(extra_materials), is_default, submit=submit, sfg_item_group=sfg_item_group,
@@ -1627,6 +1645,11 @@ def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, 
 				op["output_qty"], op["output_uom"] = flt(mfg_qty), "Nos"
 	if not active:
 		frappe.throw("All operations are excluded from BOM.")
+
+	if gang:
+		from nxtgen_savinda_pricing_calculator.api import gang_printing
+		group = gang_printing.prepare(fg_items, gang, mfg_qty, calculation_breakdown, overrides, active)
+		return gang_printing.build(group, active, extra_materials, sfg_item_group, cint(is_default))
 
 	fg_idx = next((i for i, op in enumerate(active) if op.get("output_is_fg")), None)
 	cidx   = next((i for i, op in enumerate(active) if op.get("common_sfg_point")), None)
@@ -1656,7 +1679,7 @@ def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, 
 		in_name = first_inn if i == 0 else last_name
 		per_in  = (flt(op.get("input_qty") or 0) / out_qty) if out_qty else flt(op.get("input_qty") or 0)
 		mats    = _per_unit_mats(op) if i > 0 else (_per_unit_mats(op) or extra_materials)
-		bn, reused = _mk_qty1_bom(code, in_code, in_name, per_in, mats, op, prev_qi,
+		bn, reused = _make_stage_bom(code, in_code, in_name, per_in, mats, op, prev_qi,
 			allow_reuse=not is_flexo, submit=submit, child_boms=child_boms)
 		created.append({"bom_name": bn, "item": code, "reused": reused, "common": True})
 		last_code, last_name = code, name
@@ -1674,7 +1697,7 @@ def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, 
 		if not tail:
 			# FG consumes the last common SFG directly
 			fg_ratio = flt(active[cidx].get("output_qty")) / flt(mfg_qty) if is_flexo else 1.0
-			bn, _ = _mk_qty1_bom(fg, last_code, last_name, fg_ratio, [], {"spec_name": "Assembly"},
+			bn, _ = _make_stage_bom(fg, last_code, last_name, fg_ratio, [], {"spec_name": "Assembly"},
 			                     prev_qi, is_default=is_default, allow_reuse=False, submit=submit, child_boms=child_boms)
 			created.append({"bom_name": bn, "item": fg, "is_fg": True})
 			fg_boms.append(bn)
@@ -1694,7 +1717,7 @@ def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, 
 					_validate_flexo_sfg(target, op.get("output_uom") or "Meter")
 			out_qty = flt(op.get("output_qty")) or 1
 			per_in  = (flt(op.get("input_qty") or 0) / out_qty) if out_qty else 1.0
-			bn, _ = _mk_qty1_bom(target, p_code, p_name, per_in, _per_unit_mats(op), op,
+			bn, _ = _make_stage_bom(target, p_code, p_name, per_in, _per_unit_mats(op), op,
 			                     p_qi, is_default=(is_default if is_fg_op else 0),
 			                     allow_reuse=(not is_fg_op and not is_flexo), submit=submit, child_boms=child_boms)
 			created.append({"bom_name": bn, "item": target, "is_fg": is_fg_op})
@@ -1706,7 +1729,7 @@ def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, 
 		if not produced_fg:
 			# No FG-producer op → final FG BOM consuming the last per-FG SFG
 			fg_ratio = flt(tail[-1].get("output_qty")) / flt(mfg_qty) if is_flexo else 1.0
-			bn, _ = _mk_qty1_bom(fg, p_code, p_name, fg_ratio, [], {"spec_name": "Assembly"},
+			bn, _ = _make_stage_bom(fg, p_code, p_name, fg_ratio, [], {"spec_name": "Assembly"},
 			                     p_qi, is_default=is_default, allow_reuse=False, submit=submit, child_boms=child_boms)
 			created.append({"bom_name": bn, "item": fg, "is_fg": True})
 			fg_boms.append(bn)

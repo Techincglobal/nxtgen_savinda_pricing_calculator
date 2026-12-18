@@ -53,6 +53,7 @@ function bb_mount_app(el) {
 				itemQty: 0, costingQty: 0, breakdownQtys: [], fromCosting: false,
 				loadedCB: '', loadVersion: 0,
 				globalCB: '',
+				gang: false, gangId: '', gangSources: [], gangQty: {}, gangVariant: false,
 				isDefault: false,
 				sfgItemGroup: 'WIP',
 				operations: [],
@@ -78,6 +79,19 @@ function bb_mount_app(el) {
 		},
 		computed: {
 			selectedFGData() { return this.fgItems.find(function (f) { return f.item_code === this.selectedFG; }, this) || null; },
+			gangTotal() { return this.selectedFGs.reduce((sum, fg) => sum + Number(this.gangQty[fg] || 0), 0); },
+			gangUps() { return Number(this.pricingType === 'Flexo' ? this.sheetData.ups : this.drivers.no_of_ups); },
+			gangError() {
+				if (!this.gang) return '';
+				if (!this.gangId.trim()) return 'Enter a Gang ID.';
+				if (!this.calcBreakdown || this.loadedCB !== this.calcBreakdown) return 'Load the combined costing first.';
+				if (this.selectedFGs.some(fg => !Number.isInteger(this.gangQty[fg]) || this.gangQty[fg] <= 0))
+					return 'Enter positive whole quantities for each FG.';
+				if (this.gangTotal !== this.itemQty || this.driversDirty) return 'Recalculate the combined run to refresh the allocation.';
+				if (!this.gangUps || this.selectedFGs.some(fg => this.gangQty[fg] * this.gangUps % this.gangTotal))
+					return 'Quantities must fit whole print positions across ' + this.gangUps + ' ups.';
+				return '';
+			},
 			canCreate() { return this.selectedFG && this.mfgQty > 0 && this.operations.length > 0; },
 			qtyChanged() { return this.operations.length > 0 && (this.mfgQty !== this.itemQty || this.loadedCB !== this.calcBreakdown); },
 			outputFgOrderError() {
@@ -143,6 +157,14 @@ function bb_mount_app(el) {
 						if (!r.message) return;
 						self.customer = r.message.customer;
 						self.fgItems  = r.message.fg_items || [];
+						self.gangSources = r.message.gang_sources || [];
+						self.gang = false;
+						self.selectedFGs = [];
+						self.selectedFG = '';
+						self.operations = [];
+						self.sheetData = {};
+						self.calcBreakdown = '';
+						self.loadVersion++;
 						if (self.fgItems.length === 1) {
 							self.selectedFG = self.fgItems[0].item_code;
 							self.selectedFGs = [self.selectedFG];
@@ -153,6 +175,31 @@ function bb_mount_app(el) {
 				});
 			},
 
+			toggleGang() {
+				if (!this.gang) { this.onFGChange(); return; }
+				const rows = this.fgItems.filter(f => this.selectedFGs.includes(f.item_code));
+				this.gangQty = Object.fromEntries(rows.map(f => [f.item_code, Number(f.qty || 0)]));
+				const ids = [...new Set(rows.map(f => f.gang_id).filter(Boolean))];
+				this.gangId = ids.length === 1 ? ids[0] : this.sourceName;
+				this.gangVariant = false;
+				const matches = this.gangSources.filter(r => r.qty === this.gangTotal);
+				this.calcBreakdown = matches.length === 1 ? matches[0].cb : '';
+				this.loadGang();
+			},
+			loadGang() {
+				this.loadVersion++;
+				this.loadedCB = '';
+				this.operations = [];
+				this.extraMaterials = [];
+				this.sheetData = {};
+				this.mfgQty = this.gangTotal;
+				if (this.calcBreakdown) this.loadBomData();
+			},
+			gangAmount(fg, total) {
+				if (!this.gangTotal || this.qtyChanged || this.driversDirty || !this.loadedCB) return '—';
+				return (Number(total || 0) * this.gangQty[fg] / this.gangTotal).toLocaleString('en-US', {maximumFractionDigits: 6});
+			},
+
 			// Dropdown selection = single-FG build
 			onFGDropdown() {
 				this.selectedFGs = this.selectedFG ? [this.selectedFG] : [];
@@ -161,6 +208,7 @@ function bb_mount_app(el) {
 
 			onFGChange() {
 				var self = this;
+				self.gang = false;
 				var fg = self.selectedFGData;
 				if (!fg) return;
 				self.mfgQty        = fg.qty || 0;
@@ -394,7 +442,7 @@ function bb_mount_app(el) {
 				const preserveOrder = recalculate && self.loadedCB === self.calcBreakdown;
 				self.error = '';
 				self.loading = true;
-				var args = { calculation_breakdown: self.calcBreakdown, fg_item: self.selectedFG, recalculate: recalculate ? 1 : 0 };
+				var args = { calculation_breakdown: self.calcBreakdown, fg_item: self.gang ? '' : self.selectedFG, recalculate: recalculate ? 1 : 0 };
 				if (recalculate) args.mfg_qty = self.mfgQty;
 				if (preserveOrder && (useDrivers || self.driversDirty || !self.fromCosting)) args.overrides = JSON.stringify(self.drivers);
 				frappe.call({
@@ -405,7 +453,7 @@ function bb_mount_app(el) {
 						self.loading = false;
 						if (!r.message) return;
 						var d = r.message;
-						self.mfgQty = d.mfg_qty;
+						self.mfgQty = self.gang ? self.gangTotal : d.mfg_qty;
 						self.loadedCB = args.calculation_breakdown;
 						self.fromCosting = !!d.from_costing;
 						self.costingQty = d.costing_qty;
@@ -468,6 +516,7 @@ function bb_mount_app(el) {
 						self.extraMaterials = d.raw_materials || [];
 						self.syncChain();
 
+						if (self.gang) return; // A single FG configuration would replace the shared routing.
 						// Overlay saved customisations (SFG names, split points, material selections)
 						// We do NOT restore qtys from saved config — those always come from the CB
 						frappe.call({
@@ -544,10 +593,10 @@ function bb_mount_app(el) {
 						op.sfg_code = self.selectedFG + '-' + sanitize(op.spec_name) + (self.pricingType === 'Flexo' ? '-MTR-SFG' : '-SFG');
 					if (!op.sfg_name && self.selectedFG)
 						op.sfg_name = (self.selectedFGData ? self.selectedFGData.item_name : self.selectedFG) + ' — ' + op.spec_name;
-					if (self.pricingType === 'Flexo' && op.exclude_from_bom) return;
+					if ((self.gang || self.pricingType === 'Flexo') && op.exclude_from_bom) return;
 
 					// Update input chain
-					if (self.pricingType === 'Flexo' ? !previousActive : i === 0) {
+					if ((self.gang || self.pricingType === 'Flexo') ? !previousActive : i === 0) {
 						// The FIRST operation always consumes the base material (full sheet),
 						// at the full-sheet quantity from the costing calculation — whatever
 						// operation ends up first after reordering.
@@ -560,7 +609,7 @@ function bb_mount_app(el) {
 							op.input_uom = self.baseMatUom;
 						}
 					} else {
-						var prev = self.pricingType === 'Flexo' ? previousActive : self.operations[i - 1];
+						var prev = (self.gang || self.pricingType === 'Flexo') ? previousActive : self.operations[i - 1];
 						op.input_item_code = prev.sfg_code;
 						op.input_item_name = prev.sfg_name;
 						if (!afterSplit) {
@@ -574,12 +623,15 @@ function bb_mount_app(el) {
 					}
 
 					// Handle split point: output changes to item_qty
-					if ((op.split_to_item_unit || (self.pricingType === 'Flexo' && op.output_is_fg)) && !afterSplit) {
+					if ((op.split_to_item_unit || ((self.gang || self.pricingType === 'Flexo') && op.output_is_fg)) && !afterSplit) {
 						op.output_qty = self.itemQty || self.mfgQty;
 						op.output_uom = 'Nos';
 						afterSplit = true;
 					} else if (afterSplit) {
 						op.output_qty = self.itemQty || self.mfgQty;
+						op.output_uom = 'Nos';
+					} else if (self.gang && self.pricingType !== 'Flexo') {
+						op.output_qty = self.sheetData.req_cut_sheets;
 						op.output_uom = 'Nos';
 					} else if (self.pricingType === 'Flexo') {
 						op.output_qty = self.sheetData.required_reel_length_m || 0;
@@ -778,6 +830,10 @@ function bb_mount_app(el) {
 				if (self.loading) return;
 				if (self.driversDirty || self.qtyChanged) { frappe.msgprint('Recompute the edited dimensions / quantity before creating the BOM.'); return; }
 
+				if (self.gangError) { frappe.msgprint(self.gangError); return; }
+				if (self.gang && self.gangVariant && self.isDefault) {
+					frappe.msgprint('Clear Set as Default before creating a gang variant.'); return;
+				}
 				// Multiple FGs → consolidated multi-FG build (backend guards per-FG)
 				if (self.selectedFGs.length > 1) { self._doCreateMulti(); return; }
 
@@ -833,7 +889,7 @@ function bb_mount_app(el) {
 
 			_doCreateMulti() {
 				var self = this;
-				var msg = 'Create a <b>consolidated BOM</b> for <b>' + self.selectedFGs.length + ' FGs</b>?<br>'
+				var msg = (self.gang ? 'Gang printing for ' + self.gangTotal + ' pieces. Check the shared layout and operation order before continuing.<br>' : '') + 'Create a <b>consolidated BOM</b> for <b>' + self.selectedFGs.length + ' FGs</b>?<br>'
 					+ 'Common SFGs (up to the 🧩 point) are shared; each FG gets its own tail + FG BOM.<br>'
 					+ 'BOMs will be submitted automatically from bottom to top, with costs updated.<br>'
 					+ 'FGs: ' + self.selectedFGs.join(', ');
@@ -843,6 +899,7 @@ function bb_mount_app(el) {
 						method: API.createMultiBom,
 						args: {
 							fg_items:        JSON.stringify(self.selectedFGs),
+							gang: self.gang ? JSON.stringify({id: self.gangId, quantities: self.gangQty, variant: self.gangVariant}) : null,
 							calculation_breakdown: self.calcBreakdown,
 							overrides: self.bomOverrides(),
 							cost_item:       self.costItem || '',
@@ -953,7 +1010,7 @@ function bb_mount_app(el) {
       </div>
 
       <!-- Global CB — when all FGs share one Calculation Breakdown -->
-      <div class="bb-global-cb-row">
+      <div v-if="!gang" class="bb-global-cb-row">
         <span class="bb-global-cb-lbl">🔗 Global CB <span class="bb-hint">(set once when all FGs share the same Calculation Breakdown)</span></span>
         <div style="display:flex;gap:6px;flex:1;max-width:480px">
           <input type="text" v-model="globalCB" class="bb-inp" style="flex:1" placeholder="Shared Calculation Breakdown name…" />
@@ -965,15 +1022,41 @@ function bb_mount_app(el) {
       <!-- Multi-FG picker -->
       <div class="bb-row" style="padding-bottom:0;align-items:center">
         <button class="bb-btn bb-btn-blue" @click="openFGPicker">🎯 Select FGs</button>
+        <span class="bb-hint" v-if="fgItems.length > 1 && selectedFGs.length < 2">Select two or more FGs for Gang Printing.</span>
         <div v-if="selectedFGs.length" style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">
           <span class="bb-hint">Building:</span>
           <span v-for="fg in selectedFGs" :key="fg" class="bb-leg-out" style="font-size:11px">{{ fg }}</span>
+          <label v-if="selectedFGs.length > 1" style="margin:0 10px"><input type="checkbox" v-model="gang" @change="toggleGang" /> Gang Printing</label>
           <span v-if="selectedFGs.length > 1" class="bb-count">{{ selectedFGs.length }} FGs → consolidated (shared common SFGs)</span>
         </div>
       </div>
 
+      <div v-if="gang" style="padding:12px;background:#f6f9fc;margin-top:10px">
+        <div class="bb-row">
+          <div class="bb-field"><label>Gang ID</label><input class="bb-inp" v-model.trim="gangId" maxlength="100" /></div>
+          <div class="bb-field" style="flex:3"><label>Combined costing · choose the Together row</label>
+            <select v-if="gangSources.length" class="bb-inp" v-model="calcBreakdown" @change="loadGang">
+              <option value="">Select combined calculation…</option>
+              <option v-for="(s,i) in gangSources" :key="i" :value="s.cb">{{ s.label }} · {{ fmtN(s.qty) }} · {{ s.cb }}</option>
+            </select>
+            <input v-else class="bb-inp" v-model.trim="calcBreakdown" placeholder="Combined Calculation Breakdown ID" @change="loadGang" />
+          </div>
+          <label><input type="checkbox" v-model="gangVariant" /> Create as Variant (keep existing BOMs)</label>
+        </div>
+        <table class="table table-condensed" style="margin:6px 0">
+          <thead><tr><th>Finished Good</th><th>Manufacturing Qty</th><th>Share %</th><th>Material ({{ baseMatUom }})</th><th>Wastage ({{ pricingType === 'Flexo' ? 'm²' : 'cut sheets' }})</th></tr></thead>
+          <tbody><tr v-for="fg in selectedFGs" :key="fg">
+            <td>{{ fg }} · {{ fgItems.find(f => f.item_code === fg).item_name }}</td>
+            <td><input class="bb-inp" type="number" min="1" step="1" :value="gangQty[fg]" @input="gangQty[fg] = Number($event.target.value); mfgQty = gangTotal" /></td>
+            <td>{{ gangAmount(fg, 100) }}</td><td>{{ gangAmount(fg, baseMatQty) }}</td>
+            <td>{{ gangAmount(fg, pricingType === 'Flexo' ? sheetData.wastage_area : sheetData.wastage) }}</td>
+          </tr></tbody>
+        </table>
+        <div class="bb-hint">One combined run. Material includes wastage. Check the physical layout before submitting.</div>
+        <div v-if="gangError" class="bb-error">{{ gangError }}</div>
+      </div>
       <div class="bb-row">
-        <div class="bb-field" style="flex:2">
+        <div v-if="!gang" class="bb-field" style="flex:2">
           <label>Finish Good (FG) <span class="bb-hint">— chain is loaded from this one</span></label>
           <select v-model="selectedFG" class="bb-inp bb-sel" @change="onFGDropdown">
             <option value="">— Select FG —</option>
@@ -984,13 +1067,13 @@ function bb_mount_app(el) {
         </div>
         <div class="bb-field" style="flex:0.8">
           <label>Manufacturing Qty</label>
-          <input type="number" v-model.number="mfgQty" min="1" class="bb-inp" />
+          <input type="number" v-model.number="mfgQty" :readonly="gang" min="1" class="bb-inp" />
         </div>
         <div class="bb-field" style="flex:1">
           <label>SFG Item Group</label>
           <div style="display:flex;gap:4px"><input type="text" v-model="sfgItemGroup" class="bb-inp" readonly /><button class="bb-btn bb-btn-sm" @click="selectSfgItemGroup" title="Select Item Group">🔍</button></div>
         </div>
-        <div class="bb-field" style="flex:1.5">
+        <div v-if="!gang" class="bb-field" style="flex:1.5">
           <label>
             Calculation Breakdown
             <span v-if="!calcBreakdown && selectedFG" class="bb-warn-tag">⚠ not linked</span>
@@ -1332,7 +1415,7 @@ function bb_mount_app(el) {
           {{ saving ? 'Creating…' : (selectedFGs.length > 1 ? ('⚙ Create Consolidated BOM for ' + selectedFGs.length + ' FGs') : ('⚙ Create BOM Chain for ' + selectedFG)) }}
         </button>
         <button class="bb-btn" style="background:#1e40af;color:#fff;padding:10px 16px;border:none;border-radius:5px;cursor:pointer;font-size:13px"
-          @click="saveConfig" :disabled="!operations.length" title="Save this chain so it reloads next time">
+          v-show="!gang" @click="saveConfig" :disabled="!operations.length" title="Save this chain so it reloads next time">
           💾 Save Config
         </button>
         <button class="bb-btn" style="background:#7c3aed;color:#fff;padding:10px 16px;border:none;border-radius:5px;cursor:pointer;font-size:13px"
@@ -1342,7 +1425,7 @@ function bb_mount_app(el) {
         </button>
       </div>
       <button class="bb-btn" style="margin-top:8px;width:100%;background:#059669;color:#fff;padding:10px 16px;border:none;border-radius:5px;cursor:pointer;font-size:13px"
-        v-if="selectedFG" @click="submitChain" :disabled="saving"
+        v-if="selectedFG && !gang" @click="submitChain" :disabled="saving"
         title="Submit and link the full draft BOM chain (FG + all SFG sub-BOMs) for this FG — use this if you built the chain earlier and it is still in Draft / not linked">
         ✔ Submit BOM Chain for {{ selectedFG }}
       </button>
@@ -1352,6 +1435,7 @@ function bb_mount_app(el) {
 
   <div v-else-if="!loading && sourceName" class="bb-empty-page">
     <div>No FG items found in <b>{{ sourceName }}</b>.</div>
+    <div v-if="gangSources.length > 1">For gang printing, create or link the individual FGs first. The combined costing row can stay unlinked.</div>
     <div style="margin-top:8px;font-size:12px;color:#888">Create FG items from the Savinda Quotation first.</div>
   </div>
 

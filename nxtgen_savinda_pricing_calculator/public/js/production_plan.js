@@ -59,7 +59,7 @@ async function pp_refresh_planning_row(frm, cdt, cdn, reset_bom) {
 		finally { pp_planning_applying.delete(cdn); }
 	};
 	if (!row.fg_item) {
-		var empty = {bom_no: "", item_name: "", cost_item: "", calculation_breakdown: "", base_material: "", ups: 0};
+		var empty = {custom_is_gang_printing: 0, custom_gang_id: "", custom_gang_material_qty: 0, custom_gang_wastage: 0, bom_no: "", item_name: "", cost_item: "", calculation_breakdown: "", base_material: "", ups: 0};
 		Object.assign(empty, cdt === "Flexo Production Planning Item"
 			? {size: "", reel_length: 0, reel_width: 0, reel_area: 0, slit_width: "", cylinder_teeth: "", up_margin_mm: 0, core_size: ""}
 			: {cuts: 0, full_sheet_size: "", cut_sheet_size: "", full_sheet_qty: 0, cut_sheet_qty: 0, wastage: 0});
@@ -78,6 +78,7 @@ async function pp_refresh_planning_row(frm, cdt, cdn, reset_bom) {
 			if (!r.message || current !== row || pp_planning_requests[cdn] !== token || frm.doc.docstatus !== 0
 				|| frm.doc.name !== plan_name || row.fg_item !== original_fg || (row.bom_no || "") !== bom
 				|| Number(row.qty || 0) !== qty || (frm.doc.custom_pricing_type || "Offset") !== pricing) return;
+			if (r.message.custom_is_gang_printing) frm.set_value("combine_sub_items", 1);
 			return apply(r.message);
 		}
 	});
@@ -374,7 +375,7 @@ function _get_manufacture_fg_dialog(frm) {
 						if (qty <= 0) { frappe.msgprint(__("Order Qty must be greater than zero.")); return false; }
 						var it = items[idx];
 						sel.push({
-							fg_item: it.fg_item, item_name: it.item_name, cost_item: it.cost_item,
+							fg_item: it.fg_item, item_name: it.item_name, cost_item: it.cost_item, bom_no: it.bom_no,
 							calculation_breakdown: it.calculation_breakdown, qty: qty,
 							size: it.size, pack_date: it.pack_date, exp_date: it.exp_date,
 							batch_no: it.batch_no, product_code: it.product_code,
@@ -601,7 +602,7 @@ function _show_base_material_request_review(frm, selections, materials) {
 function pp_flexo_length_from_area(frm, cdt, cdn) {
 	if (frm.doc.docstatus !== 0 || pp_planning_applying.has(cdn)) return;
 	var row = (locals[cdt] || {})[cdn];
-	if (!row) return;
+	if (!row || row.custom_is_gang_printing) return;
 	var width = Number(row.reel_width || 0);
 	return frappe.model.set_value(cdt, cdn, "reel_length",
 		width > 0 ? Number(row.reel_area || 0) * 1000 / width : 0);
@@ -615,7 +616,7 @@ frappe.ui.form.on("Flexo Production Planning Item", {
 async function pp_offset_sheet_totals(frm, cdt, cdn, edited) {
 	if (frm.doc.docstatus !== 0 || pp_planning_applying.has(cdn)) return;
 	const row = (locals[cdt] || {})[cdn];
-	if (!row) return;
+	if (!row || row.custom_is_gang_printing) return;
 	const waste = Number(row.wastage || 0), cuts = Number(row.cuts || 0);
 	let required = row.cut_sheet_qty_includes_wastage ? Number(row.required_cut_sheet_qty || 0) : Number(row.cut_sheet_qty || 0);
 	if (edited === "cut_sheet_qty") required = Number(row.cut_sheet_qty || 0) - waste;

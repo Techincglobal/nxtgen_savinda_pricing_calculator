@@ -328,6 +328,21 @@ def _ticket_base_materials(plan_rows):
 	return [{"item_code": code, "item_name": names.get(code) or code} for code in codes]
 
 
+def _ticket_gang_totals(rows):
+	groups = {}
+	for row in rows:
+		if not row.get("custom_is_gang_printing") or row.get("planning_type") == "Assembly":
+			continue
+		key = (row.get("custom_gang_id"), row.get("custom_gang_calculation"), row.get("base_material"))
+		entry = groups.setdefault(key, dict(id=key[0], material=key[2], uom=row.get("custom_gang_material_uom"),
+			qty=0, material_qty=0, wastage=0, length=0))
+		entry["qty"] += flt(row.get("qty"))
+		entry["material_qty"] += flt(row.get("custom_gang_material_qty"))
+		entry["wastage"] += flt(row.get("custom_gang_wastage"))
+		entry["length"] += flt(row.get("reel_length"))
+	return list(groups.values())
+
+
 def get_ticket_print_data(production_plan_name):
 	"""Data for the Job Ticket print (from a Production Plan). Header falls back to the cost
 	sheet / Product Library / Calculation Breakdown; the line-table sheet figures come from
@@ -650,6 +665,7 @@ def get_ticket_print_data(production_plan_name):
 		"job_board": doc.get("custom_job_board") or doc.get("custom_material") or "",
 		"material": doc.get("custom_material") or "",
 		"base_materials": _ticket_base_materials(plan_rows),
+		"gang_totals": _ticket_gang_totals(plan_rows),
 		"colors": doc.get("custom_colors") or pl.get("no_of_colors") or cb.get("no_of_colors") or 0,
 		"art_no": doc.get("custom_art_no") or pl.get("artwork_no") or "",
 		"art_version": doc.get("custom_art_version") or pl.get("artwork_version") or "",
