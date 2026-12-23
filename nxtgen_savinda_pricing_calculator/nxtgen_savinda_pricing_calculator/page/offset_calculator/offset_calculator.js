@@ -41,6 +41,7 @@ function oc_mount_app(el) {
 		getSpecs: 'nxtgen_savinda_pricing_calculator.api.offset_calculator.get_specs',
 		getMachines: 'nxtgen_savinda_pricing_calculator.api.offset_calculator.get_machines',
 		calculate: 'nxtgen_savinda_pricing_calculator.api.offset_calculator.calculate',
+		itemRate: 'nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.calculation_breakdown.calculation_breakdown.get_item_rate',
 		save: 'nxtgen_savinda_pricing_calculator.api.offset_calculator.save_costing',
 		load: 'nxtgen_savinda_pricing_calculator.api.offset_calculator.load_costing',
 		getInquiryBreakdowns: 'nxtgen_savinda_pricing_calculator.api.offset_calculator.get_inquiry_breakdowns',
@@ -128,6 +129,8 @@ function oc_mount_app(el) {
 				// Material link-field
 				matSearch: '', matResults: [], matOpen: false,
 				matLoading: false, matHighlight: 0, matTimer: null,
+				systemRate: null, rateSource: '', rateLoading: false, rateFailed: false,
+				ratePendingCalc: false,
 
 				form: {
 					// Common
@@ -271,9 +274,17 @@ function oc_mount_app(el) {
 				var matOk = this.form.material_type === 'Custom'
 					? !!(this.form.custom_material_name && this.form.custom_material_name.trim())
 					: !!(this.form.base_material);
-				return !!(matOk && this.form.material_rate && this.form.item_qty);
+				return !!(matOk && this.form.material_rate && this.form.item_qty && !this.rateBlocked);
 			},
 			isCustomMaterial() { return this.form.material_type === 'Custom'; },
+			rateTooLow() {
+				return !this.viewOnly && !this.isCustomMaterial && !!this.form.base_material && this.systemRate !== null
+					&& Number(this.form.material_rate) < this.systemRate;
+			},
+			rateBlocked() {
+				return !this.isCustomMaterial && !!this.form.base_material
+					&& (this.rateLoading || this.rateFailed || this.rateTooLow);
+			},
 
 			// Flexo reel requirements card — show when flexo calc done
 			flexoReady() {
@@ -1100,14 +1111,19 @@ function oc_mount_app(el) {
 
 			calculate() {
 				var self = this;
-				if (!self.form.item_qty) return;
+				if (!self.form.item_qty || self.rateBlocked) return;
+				var request = self._calcRequest = (self._calcRequest || 0) + 1;
+				var material = self.form.base_material, rate = self.form.material_rate;
 				self.calcLoading = true; self.calcError = '';
 				frappe.call({
 					method: API.calculate,
 					args: { payload: JSON.stringify(self.calcPayload) },
 					callback: function (r) {
+						if (request !== self._calcRequest) return;
 						self.calcLoading = false;
+						if (material !== self.form.base_material || rate !== self.form.material_rate || self.rateBlocked) return;
 						if (r.message) {
+							self.ratePendingCalc = false;
 							self.calc = {
 								sheet: r.message.sheet || {},
 								cost_rows: r.message.cost_rows || [],
@@ -1122,13 +1138,17 @@ function oc_mount_app(el) {
 							});
 						}
 					},
-					error: function () { self.calcLoading = false; self.calcError = 'Calculation failed.'; },
+					error: function () {
+						if (request !== self._calcRequest) return;
+						self.calcLoading = false; self.calcError = 'Calculation failed.';
+					},
 				});
 			},
 
 			// ── Save ──
 			saveCosting() {
 				var self = this;
+				if (self.rateBlocked || self.ratePendingCalc) return;
 				if (self.boardCountMode === 'Breakdown') {
 					var total = self.additionalBreakdowns.reduce(function (a, q) { return a + (parseFloat(q) || 0); }, 0);
 					if (!self.additionalBreakdowns.length || Math.abs(total - (parseFloat(self.form.item_qty) || 0)) > 0.0001) { frappe.msgprint({ title: 'Breakdown total required', message: 'Breakdown quantities must total the Order Quantity.', indicator: 'orange' }); return; }
@@ -1163,7 +1183,11 @@ function oc_mount_app(el) {
 							self.notifyCostItemRefresh(self.savedDocName);
 						} else { self.saveLoading = false; }
 					},
-					error: function () { self.saveLoading = false; },
+					error: function () {
+						self.saveLoading = false;
+						// The master rate may have increased while the calculator was open.
+						if (self.form.base_material && !self.isCustomMaterial) self.refreshMaterialRate();
+					},
 				});
 			},
 
@@ -1391,36 +1415,23 @@ function oc_mount_app(el) {
 									};
 								})
 								: [];
-							// Restore matSearch display and fetch material rate if not saved in ui_state
-							if (d.form.base_material) {
+							// Recheck today's minimum without replacing the saved costing rate.
+							self.form.price_list = d.form.price_list || '';
+							self.matSearch = d.form.base_material || '';
+							if (d.form.base_material && !self.isCustomMaterial) {
 								frappe.call({
 									method: 'frappe.client.get_value',
-									args: { doctype: 'Item', filters: { name: d.form.base_material }, fieldname: ['item_name', 'valuation_rate'] },
+									args: { doctype: 'Item', filters: { name: d.form.base_material }, fieldname: 'item_name' },
 									callback: function (r2) {
-										self.matSearch = (r2.message && r2.message.item_name) || d.form.base_material;
-										// material_rate is 0 for new CBs (no saved ui_state) — fetch it now
-										if (!self.form.material_rate) {
-											var valRate = parseFloat((r2.message && r2.message.valuation_rate) || 0);
-											if (self.form.price_list) {
-												frappe.call({
-													method: 'frappe.client.get_value',
-													args: { doctype: 'Item Price', filters: { item_code: d.form.base_material, price_list: self.form.price_list, selling: 1 }, fieldname: 'price_list_rate' },
-													callback: function (r3) {
-														self.form.material_rate = parseFloat((r3.message && r3.message.price_list_rate) || valRate || 0);
-														if (self.form.material_rate) self.scheduleCalc();
-													},
-												});
-											} else {
-												self.form.material_rate = valRate;
-												if (self.form.material_rate) self.scheduleCalc();
-											}
+										if (self.form.base_material === d.form.base_material) {
+											self.matSearch = (r2.message && r2.message.item_name) || d.form.base_material;
 										}
 									},
 								});
-							} else if (d.form.material_type === 'Custom' && d.form.custom_material_name && d.form.material_rate) {
-								// Custom material with rate already saved — trigger calculation immediately
-								self.scheduleCalc();
 							}
+							self.ratePendingCalc = false;
+							self.refreshMaterialRate();
+							if (self.isCustomMaterial && d.form.custom_material_name && d.form.material_rate) self.scheduleCalc();
 						}
 						// Restore machine
 						self.selectedMachine = null;
@@ -1542,6 +1553,7 @@ function oc_mount_app(el) {
 				var self = this; self.matHighlight = 0;
 				if (self.form.base_material && self.matSearch !== self.form.base_material) {
 					self.form.base_material = ''; self.form.material_rate = 0;
+					self.refreshMaterialRate(true);
 				}
 				clearTimeout(self.matTimer);
 				if (!self.matSearch.trim()) { self.matResults = []; self.matOpen = false; return; }
@@ -1568,24 +1580,56 @@ function oc_mount_app(el) {
 				self.matOpen = false;
 				self.form.base_material = item.name;
 				self.matSearch = item.item_name || item.name;
-				if (self.form.price_list) {
-					frappe.call({
-						method: 'frappe.client.get_value',
-						args: { doctype: 'Item Price', filters: { item_code: item.name, price_list: self.form.price_list, selling: 1 }, fieldname: 'price_list_rate' },
-						callback: function (r) {
-							self.form.material_rate = parseFloat((r.message && r.message.price_list_rate) || item.valuation_rate || 0);
-							self.scheduleCalc();
-						},
-					});
-				} else {
-					self.form.material_rate = parseFloat(item.valuation_rate || 0);
-					self.scheduleCalc();
+				self.form.material_rate = 0;
+				self.refreshMaterialRate(true);
+			},
+			refreshMaterialRate(recalculate) {
+				var self = this, item = self.form.base_material;
+				var request = self._rateRequest = (self._rateRequest || 0) + 1;
+				self.systemRate = null;
+				self.rateFailed = self.rateLoading = false;
+				if (!item || self.isCustomMaterial) {
+					if (recalculate) self.scheduleCalc();
+					return;
 				}
+				self.rateLoading = true;
+				function failed() {
+					if (request !== self._rateRequest) return;
+					self.rateLoading = false;
+					self.rateFailed = true;
+				}
+				frappe.call({
+					method: API.itemRate,
+					args: { item_code: item, price_list: self.form.price_list || '' },
+					callback: function (r) {
+						if (request !== self._rateRequest || item !== self.form.base_material) return;
+						if (!r.message || !Number.isFinite(r.message.rate)) return failed();
+						self.rateLoading = false;
+						self.systemRate = Math.max(0, r.message.rate);
+						self.rateSource = r.message.source;
+						if (self.viewOnly) return;
+						if (!self.form.material_rate) {
+							self.form.material_rate = self.systemRate;
+							recalculate = true;
+						}
+						if (recalculate) self.materialRateChanged();
+					},
+					error: failed,
+				});
+			},
+			priceListChanged() {
+				// Follow the new list automatically only if the old rate wasn't overridden.
+				if (this.systemRate !== null && this.form.material_rate === this.systemRate) this.form.material_rate = 0;
+				this.refreshMaterialRate(true);
+			},
+			materialRateChanged() {
+				this.ratePendingCalc = true;
+				this.scheduleCalc();
 			},
 			clearMaterial() {
 				this.form.base_material = ''; this.form.custom_material_name = ''; this.form.material_rate = 0;
 				this.matSearch = ''; this.matResults = []; this.matOpen = false;
-				this.scheduleCalc();
+				this.refreshMaterialRate(true);
 			},
 
 			// ─────────────────────────────────────────────────────────────
@@ -1662,12 +1706,14 @@ function oc_mount_app(el) {
 					message: '↩ Restored unsaved changes from your last session — remember to Save.',
 					indicator: 'blue',
 				}, 7);
-				// Refresh sheet math / totals from the restored inputs
-				self.scheduleCalc();
+				// Recheck the master rate even when restoring from browser storage.
+				if (self.form.base_material) self.refreshMaterialRate(true);
+				else self.scheduleCalc();
 				return true;
 			},
 
 			fmtCur, fmtNum, fmtRate, fmtQty,
+			translate(label, args) { return __(label, args); },
 		},
 
 		watch: {
@@ -1863,7 +1909,7 @@ function oc_mount_app(el) {
       <div class="oc-2col">
         <div class="oc-field">
           <label class="oc-lbl">Price List</label>
-          <input v-model="form.price_list" type="text" class="oc-inp" placeholder="e.g. Standard Selling" @change="scheduleCalc" />
+          <input v-model.lazy="form.price_list" type="text" class="oc-inp" placeholder="e.g. Standard Selling" @change="priceListChanged" />
         </div>
         <div class="oc-field">
           <label class="oc-lbl">Carton Size</label>
@@ -1890,9 +1936,9 @@ function oc_mount_app(el) {
           <label class="oc-lbl">Material Type</label>
           <div class="oc-type-toggle" style="margin-top:2px">
             <button class="oc-type-btn" :class="{active: !isCustomMaterial}"
-              @click="form.material_type='Existing'; scheduleCalc()">Existing Item</button>
+              @click="form.material_type='Existing'; refreshMaterialRate(true)">Existing Item</button>
             <button class="oc-type-btn" :class="{active: isCustomMaterial}"
-              @click="form.material_type='Custom'; scheduleCalc()">Custom / Non-stock</button>
+              @click="form.material_type='Custom'; refreshMaterialRate(true)">Custom / Non-stock</button>
           </div>
         </div>
         <!-- Existing: Item link-field -->
@@ -1937,7 +1983,23 @@ function oc_mount_app(el) {
         </div>
         <div class="oc-field">
           <label class="oc-lbl">Rate (LKR / {{ isFlexo ? 'm²' : 'full sheet' }})</label>
-          <input v-model.number="form.material_rate" type="number" min="0" step="0.01" class="oc-inp" @change="scheduleCalc" />
+          <input v-model.number="form.material_rate" type="number" :min="systemRate || 0" step="any"
+            class="oc-inp" :disabled="viewOnly || rateLoading || rateFailed" :aria-invalid="rateTooLow"
+            aria-describedby="oc-system-rate" @input="materialRateChanged" />
+          <div v-if="!isCustomMaterial && form.base_material" id="oc-system-rate" class="oc-hint" aria-live="polite">
+            <span v-if="rateLoading">{{ translate('Checking system rate…') }}</span>
+            <span v-else-if="rateFailed">
+              {{ translate('Could not verify the system rate.') }}
+              <button type="button" class="oc-btn" @click="refreshMaterialRate(true)">{{ translate('Retry') }}</button>
+            </span>
+            <template v-else-if="systemRate !== null">
+              <strong>{{ translate('System rate') }} {{ systemRate.toLocaleString('en-LK', {minimumFractionDigits: 2, maximumFractionDigits: 12}) }} LKR</strong>
+              ({{ rateSource === 'price_list' ? form.price_list : rateSource === 'valuation_rate' ? translate('Item valuation') : translate('No rate set') }})
+              <button v-if="!viewOnly && form.material_rate !== systemRate" type="button" class="oc-btn"
+                @click="form.material_rate = systemRate; materialRateChanged()">{{ translate('Use system rate') }}</button>
+              <div v-if="rateTooLow" class="oc-error">{{ translate('Enter a rate equal to or above the system rate.') }}</div>
+            </template>
+          </div>
         </div>
       </div>
 
@@ -2264,8 +2326,8 @@ function oc_mount_app(el) {
       <div style="display:flex;gap:8px;align-items:center">
         <template v-if="!viewOnly">
           <span v-if="calcLoading" class="oc-spin"></span>
-          <button class="oc-btn oc-btn-green" @click="calculate" :disabled="calcLoading">⚡ {{ calcLoading ? 'Calculating…' : 'Calculate' }}</button>
-          <button class="oc-btn oc-btn-blue"  @click="saveCosting" :disabled="saveLoading">💾 {{ saveLoading ? 'Saving…' : 'Save' }}</button>
+          <button class="oc-btn oc-btn-green" @click="calculate" :disabled="calcLoading || rateBlocked">⚡ {{ calcLoading ? 'Calculating…' : 'Calculate' }}</button>
+          <button class="oc-btn oc-btn-blue"  @click="saveCosting" :disabled="saveLoading || rateBlocked || ratePendingCalc">💾 {{ saveLoading ? 'Saving…' : 'Save' }}</button>
         </template>
         <button v-else class="oc-btn oc-btn-print" @click="printPage">🖨 Print / PDF</button>
         <button v-if="savedDocName" class="oc-btn oc-btn-print" @click="downloadCsv" title="Download cost breakdown as Excel">⬇ Excel</button>

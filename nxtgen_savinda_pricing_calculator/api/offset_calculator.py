@@ -679,7 +679,17 @@ def save_costing(payload):
     calc_result    = payload.get("calc_result", {})
     doc_name       = payload.get("doc_name", "")
     from nxtgen_savinda_pricing_calculator.api.quantity_range import validate_calculation
+    from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.calculation_breakdown.calculation_breakdown import validate_material_rate
     validate_calculation(form, doc_name)
+    # Always check current master data, including saves of an unchanged older rate.
+    validate_material_rate(form)
+    if form.get("base_material") and form.get("material_type") != "Custom":
+        for row in calc_result.get("cost_rows", []):
+            if row.get("is_auto") and row.get("spec_name") == "Base Material" and (
+                row.get("selected_item") != form["base_material"]
+                or flt(row.get("rate")) != flt(form.get("material_rate"))
+            ):
+                frappe.throw(frappe._("The base material or rate changed. Recalculate before saving."))
     finishing      = payload.get("finishing", []) or []
     sheet_overrides = payload.get("sheet_overrides") or {}
 

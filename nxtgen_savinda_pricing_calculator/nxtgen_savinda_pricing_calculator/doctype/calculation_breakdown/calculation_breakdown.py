@@ -15,6 +15,7 @@ class CalculationBreakdown(Document):
 		validate_range(self, self.item_qty, "Calculation quantity")
 		from nxtgen_savinda_pricing_calculator.api.offset_calculator import _full_sheet_first
 		_full_sheet_first(self.as_dict())
+		self._validate_material_rate_change()
 		self._resolve_price_list()
 		self._default_carton_size()
 		# Calculator results already include base material, extra production cost,
@@ -67,6 +68,13 @@ class CalculationBreakdown(Document):
 			if any(abs(flt(row.get(key)) - flt(saved.get(key))) > 0.000001 for key in ("req_qty", "rate", "amount")):
 				return None
 		return pricing
+
+	def _validate_material_rate_change(self):
+		# Add Calculation inserts an unpriced draft before the calculator opens.
+		if self.is_new() and not (self.material_rate or self.cost_facts or self.docstatus):
+			return
+		if any(self.has_value_changed(key) for key in ("base_material", "material_type", "price_list", "material_rate")):
+			validate_material_rate(self)
 
 	# ── 1. Price list ───────────────────────────────────────────
 	def _resolve_price_list(self):
@@ -260,3 +268,16 @@ def get_item_rate(item_code, price_list=None):
 		return {"rate": flt(val_rate), "source": "valuation_rate"}
 
 	return {"rate": 0, "source": "zero"}
+
+
+def validate_material_rate(form):
+	"""Use the calculator's explicit selling list, otherwise the Item valuation."""
+	item = form.get("base_material")
+	if not item or (form.get("material_type") or "").strip() == "Custom":
+		return
+	minimum = max(0, get_item_rate(item, form.get("price_list"))["rate"])
+	rate = flt(form.get("material_rate"))
+	if not math.isfinite(rate) or rate < minimum:
+		frappe.throw(frappe._("Base material rate for {0} must be at least the system rate of LKR {1}.").format(
+			frappe.utils.escape_html(item), minimum
+		))
