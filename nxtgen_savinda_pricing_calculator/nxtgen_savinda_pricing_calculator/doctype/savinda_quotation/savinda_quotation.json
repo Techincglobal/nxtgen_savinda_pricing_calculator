@@ -22,6 +22,7 @@
   "valid_till",
   "currency",
   "conversion_rate",
+  "is_gang_printing",
   "quote_by_pieces",
   "price_basis_qty",
   "section_break_items",
@@ -270,7 +271,7 @@
    "fieldtype": "Float",
    "label": "Profit Margin",
    "read_only": 1,
-   "description": "Lowest selling margin across items: (Selling Price LKR - Unit Cost LKR) / Selling Price LKR × 100. This is margin on selling price, not markup on cost."
+   "description": "Lowest percentage across items. Gang quotations use only BOM base rows. Offset uses cost markup and Flexo uses selling margin, both in LKR."
   },
   {
    "allow_on_submit": 1,
@@ -287,6 +288,14 @@
    "fieldtype": "Link",
    "label": "UOM",
    "options": "UOM"
+  },
+  {
+   "fieldname": "is_gang_printing",
+   "fieldtype": "Check",
+   "label": "Is Gang Printing",
+   "print_hide": 1,
+   "default": "0",
+   "description": "Expand each item row. Select one BOM Base Item per quantity and link its Costing Items. Only Costing Items appear on the Savinda Quotation print."
   },
   {
    "fieldname": "quote_by_pieces",
@@ -330,7 +339,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-01 19:45:58.193947",
+ "modified": "2026-12-23 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Nxtgen Savinda Pricing Calculator",
  "name": "Savinda Quotation",

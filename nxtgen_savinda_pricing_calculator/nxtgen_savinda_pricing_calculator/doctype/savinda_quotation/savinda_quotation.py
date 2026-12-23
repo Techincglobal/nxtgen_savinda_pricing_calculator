@@ -4,6 +4,7 @@ import math
 import frappe
 from frappe.model.document import Document
 from frappe.utils import flt, get_link_to_form, today
+from nxtgen_savinda_pricing_calculator.api import gang_printing
 from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 # ── One live quotation per Cost Sheet ───────────────────────────
@@ -162,6 +163,7 @@ class SavindaQuotation(Document):
 				self.customer_name = cn
 		self._apply_common_material()
 		self._sync_item_currency()
+		gang_printing.validate_quotation(self)
 		self._apply_lowest_profit_margin()
 		self._fill_item_finishing_and_remark()
 
@@ -173,6 +175,8 @@ class SavindaQuotation(Document):
 
 	def before_update_after_submit(self):
 		self._validate_print_price_basis()
+		if gang_printing.is_gang_quote(self):
+			gang_printing.quotation_groups(self)
 
 	def _fill_item_finishing_and_remark(self):
 		"""Copy the cost item's BOM remark and finishing ('XX Colors + finishings') onto each
@@ -241,6 +245,8 @@ class SavindaQuotation(Document):
 		is_flexo = bool(self.cost_sheet and frappe.db.get_value("Cost Sheet", self.cost_sheet, "pricing_type") == "Flexo")
 		margins = []
 		for row in self.items or []:
+			if gang_printing.is_gang_quote(self) and row.get("item_purpose") != gang_printing.BASE_ITEM:
+				continue
 			# Ignore an empty newly-added row, but never ignore a priced item at zero.
 			if not any(row.get(k) for k in ("item_name", "cost_item", "finish_good", "custom_costing_bundle", "unit_cost", "selling_price")):
 				continue

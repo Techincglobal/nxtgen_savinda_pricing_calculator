@@ -53,7 +53,7 @@ function bb_mount_app(el) {
 				itemQty: 0, costingQty: 0, breakdownQtys: [], fromCosting: false,
 				loadedCB: '', loadVersion: 0,
 				globalCB: '',
-				gang: false, gangId: '', gangSources: [], gangQty: {}, gangVariant: false,
+				gang: false, gangId: '', gangSources: [], quotationGang: false, gangKey: '', gangQty: {}, gangVariant: false,
 				isDefault: false,
 				sfgItemGroup: 'WIP',
 				operations: [],
@@ -79,6 +79,7 @@ function bb_mount_app(el) {
 		},
 		computed: {
 			selectedFGData() { return this.fgItems.find(function (f) { return f.item_code === this.selectedFG; }, this) || null; },
+			quotedRun() { return this.quotationGang && this.gangSources.find(s => s.key === this.gangKey); },
 			gangTotal() { return this.selectedFGs.reduce((sum, fg) => sum + Number(this.gangQty[fg] || 0), 0); },
 			gangUps() { return Number(this.pricingType === 'Flexo' ? this.sheetData.ups : this.drivers.no_of_ups); },
 			gangError() {
@@ -100,6 +101,7 @@ function bb_mount_app(el) {
 				return index >= 0 && index !== active.length - 1;
 			},
 			costItem() {
+				if (this.quotedRun) return this.quotedRun.cost_item;
 				var fg = this.selectedFGData;
 				return fg ? (fg.cost_item || '') : '';
 			},
@@ -158,14 +160,23 @@ function bb_mount_app(el) {
 						self.customer = r.message.customer;
 						self.fgItems  = r.message.fg_items || [];
 						self.gangSources = r.message.gang_sources || [];
-						self.gang = false;
+						self.quotationGang = !!r.message.quotation_gang;
+						self.gangKey = '';
+						self.gang = self.quotationGang;
+						self.gangQty = {};
+						self.gangId = '';
 						self.selectedFGs = [];
 						self.selectedFG = '';
 						self.operations = [];
 						self.sheetData = {};
 						self.calcBreakdown = '';
 						self.loadVersion++;
-						if (self.fgItems.length === 1) {
+						if (self.quotationGang) {
+							if (self.gangSources.length === 1) {
+								self.gangKey = self.gangSources[0].key;
+								self.selectQuotedRun();
+							}
+						} else if (self.fgItems.length === 1) {
 							self.selectedFG = self.fgItems[0].item_code;
 							self.selectedFGs = [self.selectedFG];
 							self.$nextTick(function () { self.onFGChange(); });
@@ -175,6 +186,17 @@ function bb_mount_app(el) {
 				});
 			},
 
+			selectQuotedRun() {
+				const run = this.quotedRun;
+				this.gangVariant = false;
+				this.gangId = run?.id || '';
+				this.gangQty = {...(run?.quantities || {})};
+				this.selectedFGs = Object.keys(this.gangQty);
+				this.selectedFG = this.selectedFGs[0] || '';
+				this.error = run?.problem || '';
+				this.calcBreakdown = this.error ? '' : (run?.cb || '');
+				this.loadGang();
+			},
 			toggleGang() {
 				if (!this.gang) { this.onFGChange(); return; }
 				const rows = this.fgItems.filter(f => this.selectedFGs.includes(f.item_code));
@@ -289,7 +311,7 @@ function bb_mount_app(el) {
 					args: {
 						source_type: this.sourceType, source_name: this.sourceName,
 						calculation_breakdown: this.calcBreakdown || '',
-						cost_item: (this.selectedFGData || {}).cost_item || '',
+						cost_item: this.costItem || '',
 					},
 					callback: function (r) {
 						if (r.message) frappe.set_route('Form', 'Cost Sheet', r.message);
@@ -453,6 +475,11 @@ function bb_mount_app(el) {
 						self.loading = false;
 						if (!r.message) return;
 						var d = r.message;
+						// A tier can reuse a base CB saved at a different quantity.
+						if (self.quotationGang && !recalculate && Number(d.mfg_qty) !== self.gangTotal) {
+							self.loadedCB = '';
+							return self.loadBomData(true);
+						}
 						self.mfgQty = self.gang ? self.gangTotal : d.mfg_qty;
 						self.loadedCB = args.calculation_breakdown;
 						self.fromCosting = !!d.from_costing;
@@ -899,7 +926,8 @@ function bb_mount_app(el) {
 						method: API.createMultiBom,
 						args: {
 							fg_items:        JSON.stringify(self.selectedFGs),
-							gang: self.gang ? JSON.stringify({id: self.gangId, quantities: self.gangQty, variant: self.gangVariant}) : null,
+							gang: self.gang ? JSON.stringify({id: self.gangId, quantities: self.gangQty, variant: self.gangVariant,
+								quotation: self.quotedRun?.quotation, key: self.quotedRun?.key}) : null,
 							calculation_breakdown: self.calcBreakdown,
 							overrides: self.bomOverrides(),
 							cost_item:       self.costItem || '',
@@ -1001,7 +1029,7 @@ function bb_mount_app(el) {
   <div v-if="error" class="bb-error">{{ error }}</div>
   <div v-if="loading" class="bb-loading">Loading…</div>
 
-  <div v-else-if="fgItems.length" class="bb-main">
+  <div v-else-if="fgItems.length || quotationGang" class="bb-main">
 
     <!-- FG + CB -->
     <div class="bb-card">
@@ -1019,8 +1047,15 @@ function bb_mount_app(el) {
         </div>
       </div>
 
+      <div v-if="quotationGang" class="bb-field">
+        <label>Gang Printing · Quotation quantity</label>
+        <select class="bb-inp" v-model="gangKey" @change="selectQuotedRun">
+          <option value="">Select a print run</option>
+          <option v-for="s in gangSources" :key="s.key" :value="s.key">{{ s.id }} · {{ s.label }} · {{ fmtN(s.qty) }} · {{ s.cb }}</option>
+        </select>
+      </div>
       <!-- Multi-FG picker -->
-      <div class="bb-row" style="padding-bottom:0;align-items:center">
+      <div v-else class="bb-row" style="padding-bottom:0;align-items:center">
         <button class="bb-btn bb-btn-blue" @click="openFGPicker">🎯 Select FGs</button>
         <span class="bb-hint" v-if="fgItems.length > 1 && selectedFGs.length < 2">Select two or more FGs for Gang Printing.</span>
         <div v-if="selectedFGs.length" style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">
@@ -1031,11 +1066,12 @@ function bb_mount_app(el) {
         </div>
       </div>
 
-      <div v-if="gang" style="padding:12px;background:#f6f9fc;margin-top:10px">
+      <div v-if="gang && (!quotationGang || calcBreakdown)" style="padding:12px;background:#f6f9fc;margin-top:10px">
         <div class="bb-row">
-          <div class="bb-field"><label>Gang ID</label><input class="bb-inp" v-model.trim="gangId" maxlength="100" /></div>
+          <div class="bb-field"><label>Gang ID</label><input class="bb-inp" v-model.trim="gangId" :readonly="quotationGang" maxlength="100" /></div>
           <div class="bb-field" style="flex:3"><label>Combined costing · choose the Together row</label>
-            <select v-if="gangSources.length" class="bb-inp" v-model="calcBreakdown" @change="loadGang">
+            <span v-if="quotationGang">{{ calcBreakdown }}</span>
+            <select v-else-if="gangSources.length" class="bb-inp" v-model="calcBreakdown" @change="loadGang">
               <option value="">Select combined calculation…</option>
               <option v-for="(s,i) in gangSources" :key="i" :value="s.cb">{{ s.label }} · {{ fmtN(s.qty) }} · {{ s.cb }}</option>
             </select>
@@ -1047,7 +1083,7 @@ function bb_mount_app(el) {
           <thead><tr><th>Finished Good</th><th>Manufacturing Qty</th><th>Share %</th><th>Material ({{ baseMatUom }})</th><th>Wastage ({{ pricingType === 'Flexo' ? 'm²' : 'cut sheets' }})</th></tr></thead>
           <tbody><tr v-for="fg in selectedFGs" :key="fg">
             <td>{{ fg }} · {{ fgItems.find(f => f.item_code === fg).item_name }}</td>
-            <td><input class="bb-inp" type="number" min="1" step="1" :value="gangQty[fg]" @input="gangQty[fg] = Number($event.target.value); mfgQty = gangTotal" /></td>
+            <td><input class="bb-inp" type="number" min="1" step="1" :readonly="quotationGang" :value="gangQty[fg]" @input="gangQty[fg] = Number($event.target.value); mfgQty = gangTotal" /></td>
             <td>{{ gangAmount(fg, 100) }}</td><td>{{ gangAmount(fg, baseMatQty) }}</td>
             <td>{{ gangAmount(fg, pricingType === 'Flexo' ? sheetData.wastage_area : sheetData.wastage) }}</td>
           </tr></tbody>

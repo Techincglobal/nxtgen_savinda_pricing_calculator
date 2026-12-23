@@ -11,6 +11,13 @@
   "cost_item",
   "calculation_breakdown",
   "no_of_colours",
+  "gang_section",
+  "item_purpose",
+  "gang_id",
+  "gang_key",
+  "gang_column",
+  "linked_base_item",
+  "base_qty",
   "section_break_desc",
   "size",
   "material",
@@ -84,6 +91,53 @@
    "fieldtype": "Link",
    "label": "Base Calculation",
    "options": "Calculation Breakdown"
+  },
+  {
+   "fieldname": "gang_section",
+   "fieldtype": "Section Break",
+   "label": "Gang Printing",
+   "depends_on": "eval:parent.is_gang_printing"
+  },
+  {
+   "fieldname": "item_purpose",
+   "fieldtype": "Select",
+   "label": "Item Purpose",
+   "options": "\nBOM Base Item\nCosting Item",
+   "depends_on": "eval:parent.is_gang_printing",
+   "print_hide": 1
+  },
+  {
+   "fieldname": "gang_id",
+   "fieldtype": "Data",
+   "label": "Gang ID",
+   "read_only_depends_on": "eval:doc.item_purpose != 'BOM Base Item'",
+   "print_hide": 1
+  },
+  {
+   "fieldname": "gang_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "gang_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "linked_base_item",
+   "fieldtype": "Select",
+   "label": "Linked Base Item",
+   "depends_on": "eval:parent.is_gang_printing && doc.item_purpose == 'Costing Item'",
+   "print_hide": 1
+  },
+  {
+   "fieldname": "base_qty",
+   "fieldtype": "Float",
+   "label": "Base Qty",
+   "read_only": 1,
+   "depends_on": "eval:parent.is_gang_printing && doc.item_purpose == 'Costing Item'",
+   "print_hide": 1
   },
   {
    "fieldname": "section_break_desc",
@@ -267,7 +321,7 @@
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 11:15:40.609822",
+ "modified": "2026-12-23 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Nxtgen Savinda Pricing Calculator",
  "name": "Savinda Quotation Item",

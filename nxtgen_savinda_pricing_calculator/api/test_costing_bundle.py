@@ -75,8 +75,7 @@ class TestCostingBundle(unittest.TestCase):
 		q = frappe.get_doc({"doctype": "Savinda Quotation", "cost_sheet": "TEST-BUNDLE",
 			"profit_margin": 17.018969158, "items": [{"custom_costing_bundle": "TEST-BUNDLE",
 				"qty": 1000, "unit_cost": 82.98103084153047, "selling_price": 100, "base_selling_price": 100, "is_manually_set": 1}]})
-		with patch.object(frappe, "get_doc", return_value=self.sheet()), patch.object(bundle,
-			"price_bundle", return_value={"unit_cost": 82.98103084153047, "rate": 100, "profit_margin": 20}):
+		with patch.object(frappe.db, "get_value", return_value="Flexo"):
 			q._apply_lowest_profit_margin()
 			self.assertEqual(q.profit_margin, 17.018969158)
 			q._apply_lowest_profit_margin()

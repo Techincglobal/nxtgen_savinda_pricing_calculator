@@ -4,10 +4,16 @@
 var API_CALC_QTY = "nxtgen_savinda_pricing_calculator.api.offset_calculator.calculate_qty_break";
 
 frappe.ui.form.on("Savinda Quotation", {
-	validate: function (frm) { return _recalculate_quotation_margin(frm); },
+	validate: function (frm) { return _sync_gang_rows(frm); },
+	is_gang_printing: function (frm) {
+		const result = _sync_gang_rows(frm);
+		frm.refresh_field("items");
+		return result;
+	},
 
 	// ── On load ───────────────────────────────────────────────
 	refresh: function (frm) {
+		_gang_options(frm);
 		_update_quotation_price_display(frm);
 		var is_combined = (frm.doc.items || []).some(function (row) { return row.custom_costing_bundle; });
 		if (is_combined && !frm.is_new()) {
@@ -277,10 +283,68 @@ frappe.ui.form.on("Savinda Quotation", {
 });
 
 
+function _selling_quotation_rows(frm) {
+	const rows = frm.doc.items || [];
+	return frm.doc.is_gang_printing ? rows.filter(r => r.item_purpose === "Costing Item") : rows;
+}
+
+// Each base keeps its own key when reordered or renamed, even if several tiers share one CB.
+function _gang_options(frm) {
+	if (!frm.doc.is_gang_printing) return;
+	const options = [""];
+	for (const r of frm.doc.items || []) {
+		if (r.item_purpose !== "BOM Base Item" || !r.gang_key) continue;
+		const label = [r.gang_id, r.item_name, flt_v(r.qty).toLocaleString(), r.cost_item].filter(Boolean).join(" · ");
+		options.push({value: r.gang_key, label: frappe.utils.escape_html(label)});
+	}
+	frm.fields_dict.items.grid.update_docfield_property("linked_base_item", "options", options);
+}
+
+function _sync_gang_rows(frm) {
+	if (frm.doc.is_gang_printing) {
+		const rows = frm.doc.items || [];
+		const bases = new Map();
+		const used = new Set(rows.map(r => (r.gang_id || "").toLowerCase()));
+		let n = 1;
+		for (const r of rows) {
+			if (!r.item_purpose) r.item_purpose = "Costing Item";
+			if (r.item_purpose !== "BOM Base Item") continue;
+			if (!r.gang_key || bases.has(r.gang_key)) r.gang_key = frappe.utils.get_random(16);
+			if (!r.gang_id) {
+				while (used.has("g" + String(n).padStart(2, "0"))) n++;
+				r.gang_id = "G" + String(n++).padStart(2, "0");
+				used.add(r.gang_id.toLowerCase());
+			}
+			r.linked_base_item = "";
+			r.base_qty = 0;
+			bases.set(r.gang_key, r);
+		}
+		for (const r of _selling_quotation_rows(frm)) {
+			const base = bases.get(r.linked_base_item);
+			r.gang_key = "";
+			if (!base) r.linked_base_item = "";
+			r.gang_id = base?.gang_id || "";
+			r.base_qty = base?.qty || 0;
+		}
+		_gang_options(frm);
+	}
+	return _recalculate_quotation_margin(frm);
+}
+
 // ── Child table events ────────────────────────────────────────
 frappe.ui.form.on("Savinda Quotation Item", {
-	items_add: function (frm) { return _recalculate_quotation_margin(frm); },
-	items_remove: function (frm) { return _recalculate_quotation_margin(frm); },
+	items_add: _sync_gang_rows,
+	items_remove: _sync_gang_rows,
+	item_purpose: function (frm, cdt, cdn) {
+		const row = frappe.get_doc(cdt, cdn);
+		if (row.item_purpose === "BOM Base Item") row.gang_id = "";
+		return _sync_gang_rows(frm);
+	},
+	linked_base_item: _sync_gang_rows,
+	gang_id: _sync_gang_rows,
+	qty: _sync_gang_rows,
+	item_name: _gang_options,
+	cost_item: _gang_options,
 	unit_cost: function (frm) { return _recalculate_quotation_margin(frm); },
 	base_selling_price: function (frm) { return _recalculate_quotation_margin(frm); },
 	selling_price: function (frm, cdt, cdn) {
@@ -787,7 +851,7 @@ function _fg_product_key(row) {
 }
 
 function _all_quotation_rows_have_fg(frm) {
-	var rows = frm.doc.items || [];
+	var rows = _selling_quotation_rows(frm);
 	return rows.length > 0 && rows.every(function (row) { return !!row.finish_good; });
 }
 
@@ -806,7 +870,7 @@ async function _show_create_fg_dialog(frm) {
 	// is deliberately duplicated for each quantity tier, but those tiers are one
 	// sellable product and must not produce one FG popup per tier.
 	var groups = {}, pending = [];
-	(frm.doc.items || []).forEach(function (row) {
+	_selling_quotation_rows(frm).forEach(function (row) {
 		var key = _fg_product_key(row);
 		if (!key) return;
 		if (!groups[key]) groups[key] = { row: row, finish_good: "" };
@@ -1063,7 +1127,7 @@ function _build_fg_dialog(frm, pending_rows, idx, ig_default, row, pd, created) 
 }
 
 async function _link_fg_to_rows(frm, product_key, fg_item_code) {
-	for (var row of (frm.doc.items || [])) {
+	for (var row of _selling_quotation_rows(frm)) {
 		if (_fg_product_key(row) === product_key && !row.finish_good) {
 			await frappe.model.set_value(row.doctype, row.name, "finish_good", fg_item_code);
 		}
@@ -1078,7 +1142,7 @@ async function _save_quotation_fg_links(frm) {
 		args: {
 			quotation: frm.doc.name,
 			modified: frm.doc.modified,
-			links: JSON.stringify((frm.doc.items || []).filter(row => row.finish_good)
+			links: JSON.stringify(_selling_quotation_rows(frm).filter(row => row.finish_good)
 				.map(row => ({ row: row.name, item_code: row.finish_good }))),
 		},
 		freeze: true,
@@ -1149,6 +1213,19 @@ function _create_npd_sample(frm, opts) {
 
 function _show_create_so_dialog(frm, order_type) {
 	order_type = order_type || "Sales Order";
+	if (frm.doc.is_gang_printing) {
+		const bases = frm.doc.items.filter(r => r.item_purpose === "BOM Base Item");
+		const open = base => frappe.call({
+			method: "nxtgen_savinda_pricing_calculator.api.manufacturing.get_quotation_fg_items",
+			args: { quotation: frm.doc.name, gang_key: base.gang_key },
+			callback: r => _render_so_dialog(frm, r.message, order_type),
+		});
+		if (bases.length === 1) return open(bases[0]);
+		return frappe.prompt([{fieldname: "tier", fieldtype: "Select", label: __("Gang Printing Run"),
+			reqd: 1, options: [""].concat(bases.map(r => ({value: r.gang_key,
+				label: frappe.utils.escape_html([r.gang_id, r.item_name, r.qty, r.cost_item].join(" · "))}))) }],
+			values => open(bases.find(r => r.gang_key === values.tier)), __("Choose the order quantity"));
+	}
 	// Fetch ALL FG items tied to this quotation's cost items (variants included)
 	frappe.call({
 		method: "nxtgen_savinda_pricing_calculator.api.manufacturing.get_quotation_fg_items",
@@ -1250,6 +1327,7 @@ function _render_so_dialog(frm, fg_list, order_type) {
 					// No rate here — the qty Pricing Rules price each line automatically (see below).
 					delivery_date: vals.delivery_date,
 					custom_savinda_quotation_item: pk.quotation_item || "",
+					...(pk.gang_id ? {custom_gang_id: pk.gang_id} : {}),
 					custom_packing_type: pk.custom_packing_type || "",
 					custom_winding_direction: pk.custom_winding_direction || "",
 					custom_pcs_per_role: pk.custom_pcs_per_role || 0,
@@ -1383,7 +1461,7 @@ function _recalculate_quotation_margin(frm) {
 	const isFlexo = source && frm._margin_pricing_type === "Flexo";
 
 	const rate = flt_v(frm.doc.conversion_rate) || 1;
-	const margins = (frm.doc.items || []).filter(row =>
+	const margins = (frm.doc.items || []).filter(row => !frm.doc.is_gang_printing || row.item_purpose === "BOM Base Item").filter(row =>
 		["item_name", "cost_item", "finish_good", "custom_costing_bundle", "unit_cost", "selling_price"].some(key => row[key])
 	).map(row => {
 		const cost = flt_v(row.unit_cost), selling = row.base_selling_price != null

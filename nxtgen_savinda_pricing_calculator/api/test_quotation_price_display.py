@@ -10,7 +10,8 @@ from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype
 
 class TestQuotationPriceDisplay(unittest.TestCase):
 	def test_creation_fetches_customer_currency_rate_before_pricing(self):
-		doc = SimpleNamespace(currency=None, customer="CUSTOMER", conversion_rate=1,
+		doc = SimpleNamespace(docstatus=0, doctype="Savinda Quotation", get=lambda key: None,
+			currency=None, customer="CUSTOMER", conversion_rate=1,
 			date="2026-11-03", cost_sheet=None, _fetch_from_cost_sheet=Mock(), _fetch_from_inquiry=Mock())
 		doc._fetch_creation_exchange_rate = lambda: quotation.SavindaQuotation._fetch_creation_exchange_rate(doc)
 		with patch.object(quotation, "_customer_currency", return_value="USD"), patch(
@@ -28,7 +29,8 @@ class TestQuotationPriceDisplay(unittest.TestCase):
 			self.assertEqual(doc.conversion_rate, 1)
 
 	def test_system_lkr_default_does_not_hide_usd_customer(self):
-		doc = SimpleNamespace(currency="LKR", customer="CUSTOMER", conversion_rate=1,
+		doc = SimpleNamespace(docstatus=0, doctype="Savinda Quotation",
+			currency="LKR", customer="CUSTOMER", conversion_rate=1,
 			date="2026-11-04", cost_sheet="CS", _fetch_from_cost_sheet=Mock(), _fetch_from_inquiry=Mock(),
 			get=lambda key: None)
 		doc._fetch_creation_exchange_rate = lambda: quotation.SavindaQuotation._fetch_creation_exchange_rate(doc)

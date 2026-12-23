@@ -59,6 +59,7 @@ doctype_js = {
 
 jinja = {
 	"methods": [
+		"nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.utils.jinja.get_gang_quotation_print_rows",
 		"nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.utils.jinja.get_quotation_price_basis",
 		"nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.utils.jinja.get_quotation_print_rate",
 		"nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.utils.jinja.get_cb_print_data",

@@ -10,8 +10,13 @@ class TestCurrentQuotationMargin(unittest.TestCase):
         p=patch.object(frappe, 'get_system_settings', return_value="Banker's Rounding")
         p.start()
         self.addCleanup(p.stop)
+        # These examples use the Flexo selling-price denominator.
+        db = patch.object(frappe, "db", Mock())
+        db.start().get_value.return_value = "Flexo"
+        self.addCleanup(db.stop)
+
     def doc(self, rows, rate=1):
-        return SimpleNamespace(meta=Mock(has_field=Mock(return_value=True)),items=[frappe._dict(r) for r in rows],conversion_rate=rate,currency='LKR',profit_margin=50)
+        return SimpleNamespace(cost_sheet="CS",meta=Mock(has_field=Mock(return_value=True)),items=[frappe._dict(r) for r in rows],conversion_rate=rate,currency='LKR',profit_margin=50)
 
     def test_add_remove_and_manual_price_recompute_lowest(self):
         doc=self.doc([dict(item_name='A',unit_cost=80,selling_price=100),dict(item_name='B',unit_cost=90,selling_price=100)])

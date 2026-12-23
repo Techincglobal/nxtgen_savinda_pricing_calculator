@@ -105,6 +105,16 @@ def sales_order_validate(doc, method=None):
         return
     quote = frappe.get_doc('Savinda Quotation', doc.custom_savinda_quotation)
     quote.check_permission('read')
+    from nxtgen_savinda_pricing_calculator.api.gang_printing import is_gang_quote, selling_rows
+    if is_gang_quote(quote):
+        commercial = {r.name: r for r in selling_rows(quote)}
+        for row in doc.items:
+            source = commercial.get(row.get("custom_savinda_quotation_item"))
+            if not source or source.finish_good != row.item_code:
+                frappe.throw(_("Sales Order row {0} must reference its gang costing item.").format(row.idx))
+            row.custom_gang_id = source.gang_id
+            validate_range(source, row.qty, _("Sales Order row {0} confirmed quantity").format(row.idx))
+        return
     ranged = [r for r in quote.items if is_range(r)]
     if not ranged:
         return

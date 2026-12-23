@@ -6,6 +6,8 @@ import re
 
 import frappe
 from frappe.utils import cint, flt, now
+from frappe import _
+from nxtgen_savinda_pricing_calculator.api import gang_printing
 from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
@@ -121,6 +123,17 @@ def validate_base_material_transfer_cap(doc, method=None):
 def _require_fg_artwork(overrides):
 	if not (overrides.get("artwork_no") or "").strip():
 		frappe.throw("Artwork No is required in Product Library Details before creating an FG.")
+
+
+def _check_quotation_fg_source(overrides, cost_item):
+	quotation = overrides.get("quotation_no")
+	if not quotation or not frappe.db.get_value("Savinda Quotation", quotation, "is_gang_printing"):
+		return
+	quote = frappe.get_doc("Savinda Quotation", quotation)
+	quote.check_permission("read")
+	if not any(r.name == overrides.get("pricing_quotation_item") and r.cost_item == cost_item
+		for r in gang_printing.selling_rows(quote)):
+		frappe.throw(_("Create the FG from a costing item in this gang quotation."))
 
 
 def _reviewed_pl_overrides(overrides):
@@ -345,6 +358,7 @@ def create_fg_item(item_name, description, item_group, department, stock_uom="No
 	if not department:
 		frappe.throw("Department is required")
 	pl_overrides = _reviewed_pl_overrides(pl_overrides)
+	_check_quotation_fg_source(pl_overrides, cost_item)
 	_require_fg_artwork(pl_overrides)
 	if costing_bundle:
 		from nxtgen_savinda_pricing_calculator.api.costing_bundle import validate_bundle
@@ -453,6 +467,7 @@ def create_fg_variants(template_name, description, item_group, department,
 		variants = json.loads(variants or "[]")
 	variants = variants or []
 	pl_overrides = _reviewed_pl_overrides(pl_overrides)
+	_check_quotation_fg_source(pl_overrides, cost_item)
 	rows = [v for v in variants if (v.get("value") or v.get("item_name") or "").strip()]
 	if not rows:
 		frappe.throw("Add at least one variation (a value like S/M/L or an item name).")
@@ -587,7 +602,7 @@ def _ci_packing(cost_item):
 
 
 @frappe.whitelist()
-def get_quotation_fg_items(quotation):
+def get_quotation_fg_items(quotation, gang_key=None):
 	"""Return every FG item tied to this quotation's cost items — including
 	variant FGs (Item.custom_cost_item) that aren't on a quotation row."""
 	doc = frappe.get_doc("Savinda Quotation", quotation)
@@ -609,6 +624,29 @@ def get_quotation_fg_items(quotation):
 		if cost_item not in packing_cache:
 			packing_cache[cost_item] = _ci_packing(cost_item)
 		return packing_cache[cost_item]
+
+	if gang_printing.is_gang_quote(doc):
+		groups = gang_printing.quotation_groups(doc)
+		if not gang_key and len(groups) == 1:
+			gang_key = next(iter(groups))
+		if gang_key not in groups:
+			frappe.throw(_("Choose the gang quantity for this Sales Order."))
+		base, rows = groups[gang_key]
+		if not all(r.finish_good for r in rows) or len({r.finish_good for r in rows}) != len(rows):
+			frappe.throw(_("Link a distinct FG to every costing item in the selected gang."))
+		names = dict(frappe.get_all("Item", filters={"name": ["in", [r.finish_good for r in rows]]},
+			fields=["name", "item_name"], as_list=True))
+		result = []
+		for r in rows:
+			ranged = r.get("custom_quantity_type") == "Range"
+			entry = dict(item_code=r.finish_good, item_name=names.get(r.finish_good) or r.finish_good,
+				quotation_item=r.name, gang_id=base.gang_id, cost_item=r.cost_item,
+				calculation_breakdown=r.calculation_breakdown, qty=0 if ranged else flt(r.qty),
+				requested_range=f"{r.custom_min_qty}–{r.custom_max_qty}" if ranged else "",
+				rate=flt(r.base_selling_price))
+			entry.update(_pk(r.cost_item or ""))
+			result.append(entry)
+		return result
 
 	for row in doc.items:
 		if (not row.cost_item or row.cost_item in ci_info) and (not row.finish_good or row.finish_good in fgs):
@@ -675,6 +713,8 @@ def link_quotation_fg_items(quotation, links, modified):
 	if not isinstance(links, list):
 		frappe.throw("FG links must be a list.")
 	rows = {row.name: row for row in doc.items}
+	if gang_printing.is_gang_quote(doc):
+		rows = {r.name: r for r in gang_printing.selling_rows(doc)}
 	changes = {}
 	for link in links:
 		row = rows.get(link.get("row"))
@@ -692,6 +732,13 @@ def link_quotation_fg_items(quotation, links, modified):
 		if row.name in changes and changes[row.name] != item_code:
 			frappe.throw("Conflicting FG links for the same quotation row.")
 		changes[row.name] = item_code
+
+	if gang_printing.is_gang_quote(doc):
+		for base, members in gang_printing.quotation_groups(doc).values():
+			codes = [changes.get(r.name) or r.finish_good for r in members]
+			linked = [code for code in codes if code]
+			if len(linked) != len(set(linked)):
+				frappe.throw(_("Use separate finished goods for the costing items of base row {0}.").format(base.idx))
 
 	# Deliberately update only the allow-on-submit FG field. Normal document save
 	# requires Submit permission and can also change unrelated quotation values.

@@ -4,7 +4,125 @@ import math
 from collections import defaultdict
 
 import frappe
+from frappe import _
 from frappe.utils import cint, flt
+
+
+BASE_ITEM = "BOM Base Item"
+COSTING_ITEM = "Costing Item"
+
+
+def is_gang_quote(quote):
+	return getattr(quote, "is_gang_printing", 0) in (1, "1")
+
+
+def selling_rows(quote):
+	rows = quote.get("items") or []
+	if is_gang_quote(quote):
+		return [r for r in rows if r.get("item_purpose") == COSTING_ITEM]
+	return rows
+
+
+def quotation_groups(quote):
+	"""Resolve a quote-local key, never a row index, product name or quantity."""
+	groups = {}
+	ids = set()
+	for row in quote.get("items") or []:
+		if row.get("custom_costing_bundle"):
+			frappe.throw(_("A bundle quotation cannot also be a gang quotation."))
+		if not flt(row.qty).is_integer() or flt(row.qty) <= 0:
+			frappe.throw(_("Row {0} needs a positive whole gang quantity.").format(row.idx))
+		if row.item_purpose == COSTING_ITEM:
+			continue
+		if row.item_purpose != BASE_ITEM:
+			frappe.throw(_("Select Item Purpose in row {0}.").format(row.idx))
+		if row.finish_good or row.linked_base_item:
+			frappe.throw(_("Base row {0} cannot have an FG or another base item.").format(row.idx))
+		if not row.calculation_breakdown or not row.cost_item:
+			frappe.throw(_("Select a Cost Item and Calculation Breakdown in base row {0}.").format(row.idx))
+		gang_id = (row.gang_id or "").strip()
+		if not gang_id or len(gang_id) > 100 or gang_id.casefold() in ids:
+			frappe.throw(_("Enter a unique Gang ID of up to 100 characters in base row {0}.").format(row.idx))
+		ids.add(gang_id.casefold())
+		if not row.gang_key or row.gang_key in groups:
+			frappe.throw(_("Reselect BOM Base Item in row {0} to assign a unique base reference.").format(row.idx))
+		groups[row.gang_key] = (row, [])
+	if not groups:
+		frappe.throw(_("Select at least one BOM Base Item for gang printing."))
+	for row in selling_rows(quote):
+		if row.linked_base_item not in groups:
+			frappe.throw(_("Select a Linked Base Item from this quotation in row {0}.").format(row.idx))
+		groups[row.linked_base_item][1].append(row)
+	for base, rows in groups.values():
+		if len(rows) < 2:
+			frappe.throw(_("Link at least two costing items to base row {0}.").format(base.idx))
+		linked = [r.finish_good for r in rows if r.finish_good]
+		if len(linked) != len(set(linked)):
+			frappe.throw(_("Use distinct FGs for the costing items of base row {0}.").format(base.idx))
+		total = sum(flt(r.qty) for r in rows)
+		if total != flt(base.qty):
+			frappe.throw(_("Base row {0} requires {1} pieces. Its linked rows total {2}.").format(
+				base.idx, base.qty, total))
+	return groups
+
+
+def validate_quotation(quote):
+	if not is_gang_quote(quote):
+		return
+	for row in quote.items:
+		if row.item_purpose == BASE_ITEM:
+			row.gang_key = row.gang_key or frappe.generate_hash(length=16)
+			row.gang_id = (row.gang_id or "").strip()
+			row.base_qty = 0
+	groups = quotation_groups(quote)
+	bases = [base for base, rows in groups.values()]
+	# A single saved CB may also price other quantity breaks. Check its ownership,
+	# then let the builder recalculate at the selected tier when necessary.
+	links = frappe.get_all("Cost Item Calculation", filters={
+		"parenttype": "cost Item", "parentfield": "calculations",
+		"parent": ["in", [r.cost_item for r in bases]]}, fields=["parent", "calculation_breakdown"])
+	valid = {(r.parent, r.calculation_breakdown) for r in links}
+	active = set(frappe.get_all("Calculation Breakdown", filters={
+		"name": ["in", [r.calculation_breakdown for r in bases]], "docstatus": ["!=", 2],
+		"unit_cost": [">", 0]}, pluck="name"))
+	if quote.cost_sheet:
+		allowed = set(frappe.get_all("Cost Sheet Items", filters={
+			"parent": quote.cost_sheet, "parenttype": "Cost Sheet", "parentfield": "pricing_list"}, pluck="item"))
+	for base, rows in groups.values():
+		if (base.calculation_breakdown not in active or (base.cost_item, base.calculation_breakdown) not in valid
+			or (quote.cost_sheet and base.cost_item not in allowed)):
+			frappe.throw(_("Check the Cost Sheet, Cost Item and completed calculation in base row {0}.").format(base.idx))
+		for row in rows:
+			row.gang_key = ""
+			row.gang_id = base.gang_id
+			row.base_qty = base.qty
+		base_value = round(flt(base.qty) * flt(base.base_selling_price), 2)
+		sell_value = round(sum(flt(r.qty) * flt(r.base_selling_price) for r in rows), 2)
+		if base_value != sell_value:
+			frappe.msgprint(_("Base row {0} totals LKR {1:,.2f}. Customer rows total LKR {2:,.2f}. "
+				"Difference LKR {3:,.2f}. Check the selling prices.").format(
+					base.idx, base_value, sell_value, abs(base_value - sell_value)), indicator="orange", alert=True)
+
+
+def quotation_sources(quote, order=None):
+	"""Keep each tier separate even when the FGs or calculation repeat."""
+	sources = []
+	for base, rows in quotation_groups(quote).values():
+		qtys = {r.finish_good: flt(r.qty) for r in rows if r.finish_good}
+		problem = ""
+		if len(qtys) != len(rows):
+			problem = _("Link a distinct FG to every costing item in this gang before building.")
+		if order:
+			selected = [r for r in order.items if r.get("custom_gang_id") == base.gang_id]
+			if not selected:
+				continue
+			by_row = {r.get("custom_savinda_quotation_item"): r for r in selected}
+			if len(selected) != len(rows) or any(r.name not in by_row or
+				by_row[r.name].item_code != r.finish_good or flt(by_row[r.name].qty) != flt(r.qty) for r in rows):
+				problem = _("Sales Order rows must match the complete quoted gang and quantities.")
+		sources.append(dict(key=base.gang_key, id=base.gang_id, quotation=quote.name, label=base.item_name,
+			cb=base.calculation_breakdown, cost_item=base.cost_item, qty=flt(base.qty), quantities=qtys, problem=problem))
+	return sources
 
 
 def allocation_fields(after, bom=False):
@@ -54,6 +172,15 @@ def prepare(fgs, gang, total, cb, overrides, active):
 
 	gang = frappe.parse_json(gang) if isinstance(gang, str) else gang
 	gang_id = (gang.get("id") or "").strip()
+	if gang.get("quotation") or gang.get("key"):
+		quote = frappe.get_doc("Savinda Quotation", gang.get("quotation"))
+		quote.check_permission("read")
+		if not is_gang_quote(quote) or quote.docstatus == 2:
+			frappe.throw(_("Select an active gang quotation."))
+		source = next((s for s in quotation_sources(quote) if s["key"] == gang.get("key")), None)
+		if (not source or source["problem"] or source["cb"] != cb or source["id"] != gang_id
+			or source["quantities"] != gang.get("quantities")):
+			frappe.throw(_("The gang differs from the quotation. Reload the BOM Builder."))
 	if not cb or not gang_id or len(gang_id) > 100:
 		frappe.throw("Select the combined Calculation Breakdown and enter a Gang ID (up to 100 characters).")
 	if not frappe.get_meta("BOM").has_field("custom_gang_run"):

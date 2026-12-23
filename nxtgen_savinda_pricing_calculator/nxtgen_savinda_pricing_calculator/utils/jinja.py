@@ -8,6 +8,61 @@ import frappe
 from frappe.utils import cint, flt, format_date, getdate
 
 
+def get_gang_quotation_print_rows(doc):
+	"""Resolve customer-facing headings on copies. Never copy prices or specs from an amendment."""
+	from collections import Counter, defaultdict
+
+	from nxtgen_savinda_pricing_calculator.api.gang_printing import selling_rows
+
+	rows = [frappe._dict(r if isinstance(r, dict) else r.as_dict()) for r in selling_rows(doc)]
+
+	def name_key(row):
+		return (row.item_name or "").strip().casefold()
+
+	def colliding_names():
+		# The same name across runs is usually a quantity break. Two members
+		# of the same run must have separate product sections.
+		counts = Counter((r.linked_base_item or r.gang_id, name_key(r)) for r in rows)
+		return {name for (_, name), count in counts.items() if count > 1}
+
+	duplicates = colliding_names()
+	if duplicates and doc.get("amended_from"):
+		previous = frappe.get_doc("Savinda Quotation", doc.get("amended_from"))
+		if previous.has_permission("read"):
+			original = defaultdict(set)
+			for old in selling_rows(previous):
+				if old.cost_item and old.item_name:
+					original[old.cost_item].add(old.item_name.strip())
+			for row in rows:
+				names = original.get(row.cost_item)
+				if name_key(row) in duplicates and names and len(names) == 1:
+					row.item_name = next(iter(names))
+
+	# Match repeated tiers by FG first. Disambiguate unresolved same-name
+	# products by Cost Item, without exposing internal identifiers on the PDF.
+	duplicates = colliding_names()
+	headings = {}
+	used = set()
+	for row in rows:
+		name = name_key(row)
+		key = ("name", name)
+		if row.finish_good:
+			key = ("fg", row.finish_good)
+		elif name in duplicates:
+			key = ("cost", row.cost_item or row.name)
+		if key not in headings:
+			title = (row.item_name or "").strip()
+			candidate = title
+			number = 1
+			while candidate.casefold() in used:
+				number += 1
+				candidate = f"{title} ({number})"
+			used.add(candidate.casefold())
+			headings[key] = candidate
+		row.item_name = headings[key]
+	return rows
+
+
 def get_quotation_price_basis(doc):
 	"""Quotation-controlled print grouping; stored rates always remain per piece."""
 	from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.savinda_quotation.savinda_quotation import _company_currency

@@ -157,7 +157,10 @@ class TestCurrencyRuleCreation(unittest.TestCase):
 			"nxtgen_savinda_pricing_calculator.api.fg_approval.require_pricing_reviewer"
 		), patch.object(frappe, "throw", side_effect=ValueError):
 			db.exists.side_effect = lambda dt, name: exists if dt == "Currency" else True
-			db.get_value.return_value = "CI-1"
+			db.get_value.side_effect = lambda *args, **kwargs: (
+				frappe._dict(custom_cost_item="CI-1", custom_costing_bundle=None, is_sales_item=1)
+				if kwargs.get("as_dict") else "CI-1"
+			)
 			result = pricing.create_qty_pricing_rules("FG-1", tiers if tiers is not None else [
 				{"min_qty":1, "max_qty":0, "rate":0.081846667}], customer="CUSTOMER", currency=currency)
 			return pr, delete.call_args_list, result

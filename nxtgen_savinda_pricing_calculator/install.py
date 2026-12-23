@@ -211,12 +211,27 @@ def _sync_code_print_formats():
 	_ensure_combined_print_format(overwrite=True)
 
 
+def _gang_quotation_html(html):
+	"""Apply the gang row source only to the known name/variant layout."""
+	prefix = "{% set quote_rows = get_gang_quotation_print_rows(doc) if doc.get('is_gang_printing') else doc.items %}"
+	previous = "{% set quote_rows = (doc.items | selectattr('item_purpose', 'equalto', 'Costing Item') | list) if doc.get('is_gang_printing') else doc.items %}"
+	if html.startswith(previous):
+		return prefix + html[len(previous):]
+	loop = "{% for row in doc.items %}"
+	if (html.count(loop) == 4 and "ns_i.names" in html and "ns_v.vks" in html
+		and "get_quotation_print_rate(doc, row)" in html and "quote_rows" not in html):
+		return prefix + html.replace(loop, "{% for row in quote_rows %}")
+	return html
+
+
 def _upgrade_quotation_price_layouts():
-	"""Upgrade only the known legacy price heading/expression; preserve other HTML."""
+	"""Upgrade known pricing and gang row expressions while preserving site layouts."""
 	heading = "Price Per Piece ({{ doc.currency or 'LKR' }})"
 	rate = "{{ '{:.2f}'.format(((row.base_selling_price or 0) / (doc.conversion_rate or 1)) or (row.selling_price or 0)) }}"
 	for row in frappe.get_all("Print Format", filters={"doc_type": "Savinda Quotation"}, fields=["name", "html"]):
 		html = row.html or ""
+		if row.name in ("Savinda Quotation", "Quotation-Savinda"):
+			html = _gang_quotation_html(html)
 		# Upgrade known expressions only, preserving all other custom formatting.
 		if heading in html and rate in html:
 			html = html.replace(heading, "{{ get_quotation_price_basis(doc).label | e }}").replace(

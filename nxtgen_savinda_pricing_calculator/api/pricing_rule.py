@@ -8,6 +8,7 @@ import math
 
 import frappe
 from frappe.utils import flt, getdate, nowdate
+from nxtgen_savinda_pricing_calculator.api.gang_printing import selling_rows
 from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
@@ -40,7 +41,7 @@ def _pricing_item_name(value):
 def _quotation_pricing_rows(quote, item, library=None):
 	"""An explicit row identifies a product group, not just one quantity tier."""
 	library = library or {}
-	rows = quote.get("items") or []
+	rows = selling_rows(quote)
 	selected = library.get("pricing_quotation_item")
 	if selected:
 		anchor = next((r for r in rows if r.name == selected), None)
@@ -69,7 +70,7 @@ def search_pricing_quotation_items(doctype, txt, searchfield, start, page_len, f
 	quote = frappe.get_doc("Savinda Quotation", quotation)
 	quote.check_permission("read")
 	text = (txt or "").casefold()
-	rows = [(r.name, r.item_name, _fmt_q(r.qty)) for r in quote.get("items") or []
+	rows = [(r.name, r.item_name, _fmt_q(r.qty)) for r in selling_rows(quote)
 		if text in (r.name + " " + (r.item_name or "")).casefold()]
 	return rows[int(start):int(start) + int(page_len)]
 

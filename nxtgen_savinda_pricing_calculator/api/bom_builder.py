@@ -7,7 +7,7 @@ from decimal import Decimal
 import re
 import frappe
 from frappe.utils import flt, cint
-from nxtgen_savinda_pricing_calculator.api import job_ticket as jt_api
+from nxtgen_savinda_pricing_calculator.api import job_ticket as jt_api, gang_printing
 from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
@@ -191,6 +191,23 @@ def _apply_bom_calc_fields(bom_name, fg_item, calculation_breakdown=None, overri
 #  CONTEXT LOADER
 # ─────────────────────────────────────────────────────────────
 
+def _quotation_gang_context(quote, order=None):
+	quote.check_permission("read")
+	if order:
+		order.check_permission("read")
+	if quote.docstatus == 2:
+		frappe.throw(frappe._("Cannot build a gang from a cancelled quotation."))
+	sources = gang_printing.quotation_sources(quote, order)
+	if not sources:
+		frappe.throw(frappe._("Check the Sales Order gang links against the quotation."))
+	codes = {code for source in sources for code in source["quantities"]}
+	names = dict(frappe.get_all("Item", filters={"name": ["in", list(codes)]},
+		fields=["name", "item_name"], as_list=True)) if codes else {}
+	return dict(quotation_gang=True, gang_sources=sources, customer=quote.customer_name,
+		source_type="Sales Order" if order else "Savinda Quotation", source_name=(order or quote).name,
+		fg_items=[dict(item_code=code, item_name=names.get(code) or code) for code in sorted(codes)])
+
+
 @frappe.whitelist()
 def get_bom_context(source_type, source_name):
 	"""
@@ -199,6 +216,7 @@ def get_bom_context(source_type, source_name):
 	"""
 	fg_items = []
 	gang_sources = []
+	quote = None
 	customer = ""
 
 	if source_type == "Product Library":
@@ -228,6 +246,10 @@ def get_bom_context(source_type, source_name):
 
 	elif source_type == "Sales Order":
 		so = frappe.get_doc("Sales Order", source_name)
+		if so.get("custom_savinda_quotation"):
+			quote = frappe.get_doc("Savinda Quotation", so.custom_savinda_quotation)
+			if gang_printing.is_gang_quote(quote):
+				return _quotation_gang_context(quote, so)
 		customer = so.customer or ""
 		seen = set()
 		for row in so.items:
@@ -277,7 +299,9 @@ def get_bom_context(source_type, source_name):
 				})
 
 	elif source_type == "Savinda Quotation":
-		sq = frappe.get_doc("Savinda Quotation", source_name)
+		sq = quote = frappe.get_doc("Savinda Quotation", source_name)
+		if gang_printing.is_gang_quote(sq):
+			return _quotation_gang_context(sq)
 		customer = sq.customer_name or ""
 		if any(r.get("custom_costing_bundle") for r in sq.items):
 			from nxtgen_savinda_pricing_calculator.api.costing_bundle import builder_components
@@ -335,9 +359,6 @@ def get_bom_context(source_type, source_name):
 				"qty": qty, "calculation_breakdown": cb, "cost_item": ci})
 
 	# A combined quotation row is a source calculation even when it has no FG.
-	quote = sq if source_type == "Savinda Quotation" else None
-	if source_type == "Sales Order" and so.get("custom_savinda_quotation"):
-		quote = frappe.get_doc("Savinda Quotation", so.custom_savinda_quotation)
 	if quote and quote.has_permission("read"):
 		for row in quote.items:
 			cb = resolve_breakdown(row.get("cost_item"), row.get("calculation_breakdown"))
@@ -1647,7 +1668,6 @@ def create_multi_bom(fg_items, cost_item, mfg_qty, operations, extra_materials, 
 		frappe.throw("All operations are excluded from BOM.")
 
 	if gang:
-		from nxtgen_savinda_pricing_calculator.api import gang_printing
 		group = gang_printing.prepare(fg_items, gang, mfg_qty, calculation_breakdown, overrides, active)
 		return gang_printing.build(group, active, extra_materials, sfg_item_group, cint(is_default))
 
