@@ -7,7 +7,7 @@ import re
 import frappe
 from frappe.utils import cint, flt, now
 from frappe import _
-from nxtgen_savinda_pricing_calculator.api import gang_printing
+from nxtgen_savinda_pricing_calculator.api import automatic_pricing, gang_printing
 from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
@@ -198,7 +198,7 @@ def _sync_pl_finishings_from_cost_item(pl_name, cost_item):
 		                 message=frappe.get_traceback())
 
 
-def _upsert_product_library(fg_item_code, cost_item=None, customer_ref=None, overrides=None, require_approval=False):
+def _upsert_product_library(fg_item_code, cost_item=None, customer_ref=None, overrides=None, require_approval=False, *, automatic_approval=None):
 	"""Create a Product Library record for a new FG, pre-filled from the (final) cost Item
 	and its Calculation Breakdown. `overrides` (a dict keyed by Product Library fieldname)
 	wins over the computed defaults — used when the user reviews/edits the details in the
@@ -319,6 +319,11 @@ def _upsert_product_library(fg_item_code, cost_item=None, customer_ref=None, ove
 				pl_data[k] = v
 		if require_approval:
 			pl_data.update(approval_required=1, approval_status="Pending Validation", approved_by=None, approved_on=None, approval_remarks="")
+			if automatic_approval:
+				if not pl_data.get("department") or not pl_data.get("product_name"):
+					frappe.throw(_("Complete Product Name and Department before automatic FG approval."))
+				pl_data.update(approval_status="Approved", approved_by=frappe.session.user,
+					approved_on=now(), approval_remarks=automatic_approval)
 			if (pl_data.get("artwork_no") or "").strip():
 				pl_data.update(
 					artwork_validation_status="Approved",
@@ -326,6 +331,7 @@ def _upsert_product_library(fg_item_code, cost_item=None, customer_ref=None, ove
 					artwork_validated_on=now(),
 					artwork_validation_remarks="Automatically approved on FG creation because Artwork No was supplied.",
 				)
+		# The pricing creation service owns the linked library even for CS users without library write access.
 		pl = frappe.get_doc(pl_data)
 		pl.flags.ignore_permissions = True
 		pl.insert(ignore_permissions=True)
@@ -341,7 +347,7 @@ def _upsert_product_library(fg_item_code, cost_item=None, customer_ref=None, ove
 		)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def create_fg_item(item_name, description, item_group, department, stock_uom="Nos",
                    cost_item=None, customer_ref=None, pl_overrides=None, costing_bundle=None):
 	"""
@@ -397,9 +403,13 @@ def create_fg_item(item_name, description, item_group, department, stock_uom="No
 	if customer_ref and frappe.db.has_column("Item", "customer_ref"):
 		doc.customer_ref = customer_ref
 	from nxtgen_savinda_pricing_calculator.api.fg_approval import insert_pending_fg
-	pl_name = insert_pending_fg(doc, cost_item, customer_ref, pl_overrides)
-
-	return {"item_code": doc.name, "item_name": doc.item_name, "product_library": pl_name, "approval_status": "Pending Validation" if doc.get("custom_fg_approval_required") else "Not Required"}
+	automatic = automatic_pricing.prepare(pl_overrides, item_group, cost_item, costing_bundle)
+	pl_name = insert_pending_fg(doc, cost_item, customer_ref, pl_overrides, automatic=automatic)
+	if automatic:
+		automatic_pricing.link_product(automatic, doc.name)
+	status = "Pending Validation" if doc.get("custom_fg_approval_required") else "Not Required"
+	return {"item_code": doc.name, "item_name": doc.item_name, "product_library": pl_name,
+		"approval_status": "Approved" if automatic else status}
 
 
 def _variant_abbr(value):
@@ -445,7 +455,7 @@ def _ensure_item_attribute(attribute, values):
 	return attribute
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def create_fg_variants(template_name, description, item_group, department,
                        stock_uom="Nos", attribute="Size", variants=None, cost_item=None,
                        pl_overrides=None):
@@ -487,6 +497,7 @@ def create_fg_variants(template_name, description, item_group, department,
 	has_var_type = frappe.db.has_column("Item", "custom_variant_type")
 	has_var_val  = frappe.db.has_column("Item", "custom_variant_value")
 
+	automatic = automatic_pricing.prepare(pl_overrides, item_group, cost_item)
 	created = []
 	for r in rows:
 		val   = (r.get("value") or "").strip()
@@ -520,7 +531,7 @@ def create_fg_variants(template_name, description, item_group, department,
 		if r.get("customer_ref"):
 			row_over["customer_product_code"] = r.get("customer_ref")
 		from nxtgen_savinda_pricing_calculator.api.fg_approval import insert_pending_fg
-		insert_pending_fg(doc, cost_item, r.get("customer_ref"), row_over)
+		insert_pending_fg(doc, cost_item, r.get("customer_ref"), row_over, automatic=automatic)
 		created.append({"item_code": doc.name, "item_name": doc.item_name,
 		                "value": val, "customer_ref": r.get("customer_ref") or ""})
 
@@ -530,6 +541,10 @@ def create_fg_variants(template_name, description, item_group, department,
 		if base_ref:
 			frappe.db.set_value("cost Item", cost_item, "customer_ref", base_ref)
 
+	if automatic:
+		# Each variant is independently priced. The first represents this product on the quotation.
+		automatic_pricing.link_product(automatic, created[0]["item_code"])
+		return {"items": created, "approval_status": "Approved"}
 	return {"items": created}
 
 

@@ -24,7 +24,10 @@
   "has_color",
   "section_flexo",
   "flexo_wastage",
-  "gmg_rate_per_sqi"
+  "gmg_rate_per_sqi",
+  "pricing_automation_tab",
+  "automatic_pricing_and_fg_approval",
+  "pricing_rule_grace_qty"
  ],
  "fields": [
   {
@@ -138,12 +141,33 @@
    "fieldtype": "Float",
    "default": "4.60",
    "non_negative": 1
+  },
+  {
+   "fieldname": "pricing_automation_tab",
+   "fieldtype": "Tab Break",
+   "label": "Pricing Rule Automation"
+  },
+  {
+   "fieldname": "automatic_pricing_and_fg_approval",
+   "fieldtype": "Check",
+   "label": "Enable Automatic Pricing & FG Approval",
+   "default": "0",
+   "description": "For new selling FGs from submitted Approved or Won quotations, create pricing rules, approve the Product Library and enable the Item without manual verification."
+  },
+  {
+   "fieldname": "pricing_rule_grace_qty",
+   "fieldtype": "Int",
+   "label": "Pricing Rule Grace Qty",
+   "default": "0",
+   "non_negative": 1,
+   "depends_on": "eval:doc.automatic_pricing_and_fg_approval",
+   "description": "Number of pieces allowed below the lowest and above the highest quoted quantity. Use 0 for exact outer limits."
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-22 23:03:36.661951",
+ "modified": "2026-12-24 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Nxtgen Savinda Pricing Calculator",
  "name": "Costing Configuration",

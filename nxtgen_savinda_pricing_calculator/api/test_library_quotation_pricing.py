@@ -6,6 +6,7 @@ from nxtgen_savinda_pricing_calculator.api import pricing_rule as api
 
 class TestLibraryQuotationPricing(unittest.TestCase):
     def setUp(self):
+        self.grace = self.enterContext(patch.object(api, 'automatic_pricing_grace', return_value=None))
         self.item = frappe._dict(name='FG-VARIANT', item_name='Box - Red', custom_product_library='PL', check_permission=Mock())
         self.library = frappe._dict(name='PL', fg_item='FG-VARIANT', product_name='Box - Red', quotation_no='SQ', check_permission=Mock())
         self.quote = frappe._dict(name='SQ', docstatus=1, status='Won', currency='USD', conversion_rate=300,
@@ -22,6 +23,13 @@ class TestLibraryQuotationPricing(unittest.TestCase):
 
     def tiers(self):
         return api.get_quotation_price_tiers.__wrapped__('FG-VARIANT')
+
+    def test_manual_popup_previews_automatic_limits_per_product(self):
+        self.grace.return_value = 50
+        result = self.tiers()
+        self.assertTrue(result['bounded'])
+        self.assertEqual([(r['min_qty'], r['max_qty']) for r in result['tiers']],
+                         [(950, 1999), (2000, 2050), (450, 550)])
 
     def test_explicit_row_loads_all_name_group_prices_for_variant(self):
         self.library.pricing_quotation_item = 'row2'

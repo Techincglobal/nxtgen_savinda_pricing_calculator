@@ -20,6 +20,10 @@ for (const file of ["doctype/savinda_quotation/savinda_quotation.js", "page/bom_
 }
 
 let choices;
+const gangForm = {doc: {is_gang_printing: 1}, _gang_fg_names: {A: "Front", B: "Back", C: "Front"}};
+const productKey = name => ctx._fg_product_key({name, item_name: "Front"}, gangForm);
+assert.notEqual(productKey("A"), productKey("B"));
+assert.equal(productKey("A"), productKey("C"));
 const items = [
 	{item_name: "Together", qty: 60000, cost_item: "CI", unit_cost: 4.1221, base_selling_price: 4.76},
 	{item_name: "Front", qty: 30000, finish_good: "A", unit_cost: 6.0085, base_selling_price: 7.14},

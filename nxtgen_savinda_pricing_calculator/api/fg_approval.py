@@ -86,12 +86,8 @@ def bundle_component_source(cost_item):
 		"name": ["in", parents], "docstatus": 1, "custom_quote_as_bundle": 1}, "name")
 
 
-def _insert_bundle_component(item, cost_item, customer_ref, overrides, source):
+def _enabled_item_values():
 	from frappe.model.workflow import get_workflow_name
-	from nxtgen_savinda_pricing_calculator.api.manufacturing import _upsert_product_library
-	from nxtgen_savinda_pricing_calculator.api.quotation_bundle_fg import require_bundle_write
-	require_bundle_write(frappe.get_doc("Cost Sheet", source))
-	frappe.has_permission("Item", "create", throw=True)
 	values = {"disabled": 0}
 	workflow = get_workflow_name("Item")
 	if workflow:
@@ -99,8 +95,17 @@ def _insert_bundle_component(item, cost_item, customer_ref, overrides, source):
 		states = [r for r in wf.states if r.update_field == "disabled"
 			and str(r.update_value) == "0" and str(r.doc_status) == "0"]
 		if len(states) != 1:
-			frappe.throw(frappe._("Item workflow must have one enabled state for automatic bundle component activation."))
+			frappe.throw(frappe._("Item workflow must have one enabled state for automatic activation."))
 		values[wf.workflow_state_field] = states[0].state
+	return values
+
+
+def _insert_bundle_component(item, cost_item, customer_ref, overrides, source):
+	from nxtgen_savinda_pricing_calculator.api.manufacturing import _upsert_product_library
+	from nxtgen_savinda_pricing_calculator.api.quotation_bundle_fg import require_bundle_write
+	require_bundle_write(frappe.get_doc("Cost Sheet", source))
+	frappe.has_permission("Item", "create", throw=True)
+	values = _enabled_item_values()
 	item.custom_fg_approval_required = 0
 	item.disabled = 0
 	item.is_sales_item = 0
@@ -109,24 +114,57 @@ def _insert_bundle_component(item, cost_item, customer_ref, overrides, source):
 	if not pl_name:
 		frappe.throw(frappe._("Product Library creation failed. The component FG was not created."))
 	# Explicit business-authorized exemption for newly created bundle components only.
-	# Normal Items and assembled bundle FGs retain the existing workflow.
 	item.db_set(values)
 	item.add_comment("Info", frappe._("Automatically enabled as a manufacturing component of bundle Cost Sheet {0}. Selling pricing belongs to the assembled FG.").format(source))
 	return pl_name
 
 
-def insert_pending_fg(item, cost_item, customer_ref, overrides):
+def insert_pending_fg(item, cost_item, customer_ref, overrides, *, automatic=None):
 	source = bundle_component_source(cost_item) if not item.get("custom_costing_bundle") else None
 	if source:
+		if automatic:
+			frappe.throw(frappe._("Bundle components cannot receive selling prices."))
 		return _insert_bundle_component(item, cost_item, customer_ref, overrides, source)
 	from nxtgen_savinda_pricing_calculator.api.manufacturing import _upsert_product_library
 	item.disabled = 1
 	item.custom_fg_approval_required = 1
 	with _authorized_change():
+		if automatic:
+			return _insert_approved_fg(item, cost_item, customer_ref, overrides, automatic)
+		# The manual pricing flow creates a disabled Item pending authorized review.
 		item.insert(ignore_permissions=True)
 		pl_name = _upsert_product_library(item.name, cost_item, customer_ref, overrides, require_approval=True)
 		if not pl_name:
 			frappe.throw("Product Library creation failed. The FG was not created.")
+	return pl_name
+
+
+def _insert_approved_fg(item, cost_item, customer_ref, overrides, source):
+	from frappe.workflow.doctype.workflow_action.workflow_action import clear_workflow_actions
+	from nxtgen_savinda_pricing_calculator.api.automatic_pricing import create_rules
+	from nxtgen_savinda_pricing_calculator.api.manufacturing import _upsert_product_library
+	from nxtgen_savinda_pricing_calculator.api.production_plan import _PL_KEYS
+
+	enabled = _enabled_item_values()
+	# Only popup fields may override defaults. Ownership and approval are server-controlled.
+	values = {k: v for k, v in overrides.items() if k in _PL_KEYS}
+	values.update(customer=source.quote.customer, quotation_no=source.quote.name,
+		pricing_quotation_item=overrides["pricing_quotation_item"])
+	if source.bundle:
+		values["custom_costing_bundle"] = source.bundle
+	item.insert()
+	remarks = create_rules(item, source)
+	pl_name = _upsert_product_library(item.name, cost_item, customer_ref, values,
+		require_approval=True, automatic_approval=remarks)
+	if not pl_name:
+		frappe.throw(frappe._("Product Library creation failed. The FG was not created."))
+
+	# Explicit opt-in exemption for this new FG only. Keep the library approval
+	# guard in force and retire the initial Item workflow action from insert.
+	item.custom_product_library = pl_name
+	item.db_set(enabled)
+	clear_workflow_actions("Item", item.name)
+	item.add_comment("Info", remarks)
 	return pl_name
 
 

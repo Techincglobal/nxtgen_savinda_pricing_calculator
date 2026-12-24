@@ -102,7 +102,9 @@ nxtgen_pricing.showForFGs = function (frm, fg_items, on_done) {
 				description: "Leave blank for no expiry."},
 			{fieldtype: "Column Break"},
 			{fieldtype: "Int", fieldname: "priority", label: "Priority (1–20)", default: 10,
-				description: "Higher priority overrides matching dated rules. Max Qty = 0 means no upper limit."},
+				description: source.bounded
+					? __("Enter consecutive positive whole quantity ranges. Each range needs a maximum.")
+					: "Higher priority overrides matching dated rules. Max Qty = 0 means no upper limit."},
 		];
 		loaded.forEach(function (fg, idx) {
 			fields.push({fieldtype: "Section Break", label: fg.item_name + " (" + fg.fg_item + ")"});
@@ -123,7 +125,7 @@ nxtgen_pricing.showForFGs = function (frm, fg_items, on_done) {
 				fields: [
 					{fieldtype: "Data", fieldname: "quotation_item_name", label: "Quotation Item", read_only: 1, in_list_view: 1, columns: 2},
 					{fieldtype: "Float", fieldname: "min_qty", label: "Min Qty", in_list_view: 1, columns: 1, reqd: 1},
-					{fieldtype: "Float", fieldname: "max_qty", label: "Max Qty (0=∞)", in_list_view: 1, columns: 1},
+					{fieldtype: "Float", fieldname: "max_qty", label: source.bounded ? __("Max Qty") : "Max Qty (0=∞)", reqd: source.bounded ? 1 : 0, in_list_view: 1, columns: 1},
 					{fieldtype: "Link", fieldname: "currency", label: "Currency", options: "Currency",
 						default: initial_currency, in_list_view: 1, columns: 1, reqd: 1, onchange: row_currency_changed},
 					{fieldtype: "Float", fieldname: "exchange_rate", label: "Exchange Rate", precision: 9,

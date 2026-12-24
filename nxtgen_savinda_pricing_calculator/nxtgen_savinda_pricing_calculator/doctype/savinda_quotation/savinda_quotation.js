@@ -846,8 +846,9 @@ function flt_v(v) { return parseFloat(v || 0) || 0; }
 //  FG. A finishing variant is given its own quotation item name and gets its own FG.
 // ─────────────────────────────────────────────────────────────
 
-function _fg_product_key(row) {
-	return ((row.item_name || row.cost_item || "") + "").trim().toLowerCase();
+function _fg_product_key(row, frm) {
+	const label = frm.doc.is_gang_printing && frm._gang_fg_names && frm._gang_fg_names[row.name];
+	return String(label || row.item_name || row.cost_item || "").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function _all_quotation_rows_have_fg(frm) {
@@ -869,9 +870,19 @@ async function _show_create_fg_dialog(frm) {
 	// Build a unique product list by quotation item name, not Cost Item. A Cost Item
 	// is deliberately duplicated for each quantity tier, but those tiers are one
 	// sellable product and must not produce one FG popup per tier.
-	var groups = {}, pending = [];
+	var groups = Object.create(null), pending = [];
+	if (frm.doc.is_gang_printing) {
+		const result = await frappe.call({
+			method: "nxtgen_savinda_pricing_calculator.api.pricing_rule.gang_fg_names",
+			args: {quotation: frm.doc.name},
+		});
+		frm._gang_fg_names = result.message;
+	}
 	_selling_quotation_rows(frm).forEach(function (row) {
-		var key = _fg_product_key(row);
+		if (frm.doc.is_gang_printing && frm._gang_fg_names[row.name]) {
+			row = Object.assign({}, row, {item_name: frm._gang_fg_names[row.name]});
+		}
+		var key = _fg_product_key(row, frm);
 		if (!key) return;
 		if (!groups[key]) groups[key] = { row: row, finish_good: "" };
 		if (row.finish_good) groups[key].finish_good = row.finish_good;
@@ -908,7 +919,11 @@ function _create_fg_for_item(frm, pending_rows, idx, ig_default, created) {
 	created = created || [];
 	if (idx >= pending_rows.length) {
 		if (created.length) {
-			frappe.show_alert({ message: __("FG links saved on the quotation. New FG items await Product Library validation."), indicator: "blue" });
+			const pending = created.some(it => it.approved === false);
+			let message = __("FG links saved on the quotation.");
+			if (pending) message = __("FG links saved on the quotation. New FG items await Product Library validation.");
+			else if (created.some(it => it.approved)) message = __("Quotation links saved. New finished goods are approved, priced and enabled.");
+			frappe.show_alert({ message, indicator: pending ? "blue" : "green" });
 		}
 		return;
 	}
@@ -1027,7 +1042,7 @@ function _build_fg_dialog(frm, pending_rows, idx, ig_default, row, pd, created) 
 			if (vals.existing_item) {
 				d.hide();
 				// Link existing item
-				await _link_fg_to_rows(frm, _fg_product_key(row), vals.existing_item);
+				await _link_fg_to_rows(frm, _fg_product_key(row, frm), vals.existing_item);
 				await _save_quotation_fg_links(frm);
 				created.push({ item_code: vals.existing_item, item_name: row.item_name, cost_item: row.cost_item || "" });
 				_create_fg_for_item(frm, pending_rows, idx + 1, ig_default, created);
@@ -1080,13 +1095,15 @@ function _build_fg_dialog(frm, pending_rows, idx, ig_default, row, pd, created) 
 							indicator: "green",
 						});
 						// Link the first created FG to the quotation row(s) for this cost item
-						if (items.length) {
-							await _link_fg_to_rows(frm, _fg_product_key(row), items[0].item_code);
+						if (r.message.approval_status === "Approved") {
+							await frm.reload_doc();
+						} else if (items.length) {
+							await _link_fg_to_rows(frm, _fg_product_key(row, frm), items[0].item_code);
 							await _save_quotation_fg_links(frm);
 						}
 						// Each variant is its own sellable FG → price every variant.
 						items.forEach(function (it) {
-							created.push({ item_code: it.item_code, item_name: it.item_name || it.item_code, cost_item: row.cost_item || "" });
+							created.push({ item_code: it.item_code, approved: r.message.approval_status === "Approved" });
 						});
 						_create_fg_for_item(frm, pending_rows, idx + 1, ig_default, created);
 					},
@@ -1114,9 +1131,14 @@ function _build_fg_dialog(frm, pending_rows, idx, ig_default, row, pd, created) 
 					if (!r.message) return;
 					d.hide();
 					frappe.show_alert({ message: "Created: " + r.message.item_code, indicator: "green" });
-					await _link_fg_to_rows(frm, _fg_product_key(row), r.message.item_code);
-					await _save_quotation_fg_links(frm);
-					created.push({ item_code: r.message.item_code, item_name: vals.item_name_field, cost_item: row.cost_item || "" });
+					const approved = r.message.approval_status === "Approved";
+					if (approved) {
+						await frm.reload_doc();
+					} else {
+						await _link_fg_to_rows(frm, _fg_product_key(row, frm), r.message.item_code);
+						await _save_quotation_fg_links(frm);
+					}
+					created.push({ item_code: r.message.item_code, approved });
 					_create_fg_for_item(frm, pending_rows, idx + 1, ig_default, created);
 				},
 				always: function () { d.enable_primary_action(); },
@@ -1128,7 +1150,7 @@ function _build_fg_dialog(frm, pending_rows, idx, ig_default, row, pd, created) 
 
 async function _link_fg_to_rows(frm, product_key, fg_item_code) {
 	for (var row of _selling_quotation_rows(frm)) {
-		if (_fg_product_key(row) === product_key && !row.finish_good) {
+		if (_fg_product_key(row, frm) === product_key && !row.finish_good) {
 			await frappe.model.set_value(row.doctype, row.name, "finish_good", fg_item_code);
 		}
 	}
@@ -1482,10 +1504,13 @@ async function _show_bundle_fg_dialog(frm, row) {
     const data = response.message;
     if (!data) return;
     const entries = data.entries || [];
+    let assemblyApproved = false;
     async function open(index) {
         if (index >= entries.length) {
             await frm.reload_doc();
-            frappe.show_alert({message: __("Bundle FG links refreshed. Components are active; new assembled FGs follow the normal approval process."), indicator: "green"});
+            frappe.show_alert({message: assemblyApproved
+                ? __("Bundle FG approved, priced and enabled.")
+                : __("Bundle FG links refreshed."), indicator: "green"});
             return;
         }
         const entry = entries[index], defaults = entry.defaults || {};
@@ -1521,6 +1546,7 @@ async function _show_bundle_fg_dialog(frm, row) {
                     }, freeze: true, freeze_message: __("Creating FG item...")});
                     if (!r.message) return;
                     entry.fg_item = r.message.item_code;
+                    if (r.message.approval_status === "Approved") assemblyApproved = true;
                     dialog.hide();
                     await frm.reload_doc();
                     frappe.show_alert({message: __("FG linked: {0}", [entry.fg_item]), indicator: "green"});

@@ -1,14 +1,16 @@
 # Copyright (c) 2026, Techincglobal.com
-# Qty-tiered Pricing Rules auto-generated when an FG is created. The tier prices are pulled
-# from the costing (calculate_qty_break on the FG's Calculation Breakdown), reviewed/edited by
-# the user in a popup, then written as native ERPNext Pricing Rules so a Sales Order prices each
-# line automatically by qty — instead of copying the rate from the Savinda Quotation.
+"""Selling price tiers for quotation FGs, manual pricing and Sales Orders."""
 import json
 import math
+from itertools import groupby
 
 import frappe
+from frappe import _
 from frappe.utils import flt, getdate, nowdate
-from nxtgen_savinda_pricing_calculator.api.gang_printing import selling_rows
+from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.doctype.costing_configuration.costing_configuration import (
+	automatic_pricing_grace,
+)
+from nxtgen_savinda_pricing_calculator.api.gang_printing import is_gang_quote, selling_rows
 from nxtgen_savinda_pricing_calculator.api.calculation_links import resolve_breakdown
 
 
@@ -38,15 +40,35 @@ def _pricing_item_name(value):
 	return " ".join((value or "").split()).casefold()
 
 
+def _selling_products(quote):
+	if is_gang_quote(quote):
+		# Use the same product identities as the PDF. The helper copies current
+		# selling rows and disambiguates same-name members within one run.
+		from nxtgen_savinda_pricing_calculator.nxtgen_savinda_pricing_calculator.utils.jinja import (
+			get_gang_quotation_print_rows,
+		)
+		return get_gang_quotation_print_rows(quote)
+	return selling_rows(quote)
+
+
+@frappe.whitelist()
+def gang_fg_names(quotation):
+	quote = frappe.get_doc("Savinda Quotation", quotation)
+	quote.check_permission("read")
+	return {row.name: row.item_name for row in _selling_products(quote)}
+
+
 def _quotation_pricing_rows(quote, item, library=None):
 	"""An explicit row identifies a product group, not just one quantity tier."""
 	library = library or {}
-	rows = selling_rows(quote)
+	rows = _selling_products(quote)
 	selected = library.get("pricing_quotation_item")
 	if selected:
 		anchor = next((r for r in rows if r.name == selected), None)
 		if not anchor:
 			frappe.throw("Pricing Quotation Item does not belong to the linked quotation. Select it again in Product Library.")
+		if anchor.get("custom_costing_bundle"):
+			return [r for r in rows if r.get("custom_costing_bundle") == anchor.custom_costing_bundle]
 		key = _pricing_item_name(anchor.get("item_name"))
 		return [r for r in rows if _pricing_item_name(r.get("item_name")) == key] if key else [anchor]
 	if library.get("quotation_no"):
@@ -70,7 +92,7 @@ def search_pricing_quotation_items(doctype, txt, searchfield, start, page_len, f
 	quote = frappe.get_doc("Savinda Quotation", quotation)
 	quote.check_permission("read")
 	text = (txt or "").casefold()
-	rows = [(r.name, r.item_name, _fmt_q(r.qty)) for r in selling_rows(quote)
+	rows = [(r.name, r.item_name, _fmt_q(r.qty)) for r in _selling_products(quote)
 		if text in (r.name + " " + (r.item_name or "")).casefold()]
 	return rows[int(start):int(start) + int(page_len)]
 
@@ -104,23 +126,58 @@ def get_quotation_price_tiers(fg_item):
 	if not rows:
 		frappe.throw("No matching product name was found in the quotation. Select Pricing Quotation Item in Product Library to choose the pricing group.")
 	all_rows = bool(library and library.get("quotation_no") and not library.get("pricing_quotation_item"))
-	by_qty = {}
-	for row in rows:
-		if flt(row.get("qty")) > 0:
-			# Keep every quotation line for legacy libraries; never hide another product
-			# merely because it has the same quantity. Explicit groups retain last-rate wins.
-			key = row.name if all_rows else flt(row.qty)
-			by_qty[key] = {"qty": flt(row.qty), "rate": flt(row.get("selling_price")),
-				"quotation_item": row.name, "quotation_item_name": row.get("item_name") or "",
-				"unit_cost": flt(row.get("unit_cost")) / (flt(quote.get("conversion_rate")) or 1)}
-	tiers = sorted(by_qty.values(), key=lambda t: (_pricing_item_name(t["quotation_item_name"]) if all_rows else "", t["qty"]))
-	for tier in tiers:
-		next_qtys = [t["qty"] for t in tiers if t["qty"] > tier["qty"] and
-			(not all_rows or _pricing_item_name(t["quotation_item_name"]) == _pricing_item_name(tier["quotation_item_name"]))]
-		tier.update(min_qty=tier["qty"], max_qty=min(next_qtys) - 1 if next_qtys else 0)
-	return {"tiers": tiers, "all_quotation_rows": all_rows, "quotation": quote.name, "customer": quote.get("customer"),
+	grace = automatic_pricing_grace()
+	tiers = _quotation_tiers(quote, rows, grace, all_rows=all_rows)
+	return {"tiers": tiers, "bounded": grace is not None, "all_quotation_rows": all_rows, "quotation": quote.name, "customer": quote.get("customer"),
 		"currency": quote.get("currency"), "conversion_rate": quote.get("conversion_rate"),
 		"valid_till": quote.get("valid_till")}
+
+
+def _quotation_tiers(quote, rows, grace, *, all_rows=False, automatic=False):
+	"""Build disjoint whole-piece ranges per product, with grace only at the two ends."""
+	by_qty = {}
+	for row in rows:
+		qty, rate = flt(row.get("qty")), flt(row.get("selling_price"))
+		if automatic:
+			if not math.isfinite(qty) or qty < 1 or not qty.is_integer():
+				frappe.throw(_("Quotation row {0} needs a positive whole quantity.").format(row.idx))
+			if not math.isfinite(rate) or rate <= 0:
+				frappe.throw(_("Quotation row {0} needs a positive selling price.").format(row.idx))
+			if qty in by_qty and by_qty[qty]["rate"] != rate:
+				frappe.throw(_("Quotation has conflicting selling prices for quantity {0}.").format(_fmt_q(qty)))
+		if qty <= 0:
+			continue
+		# Legacy libraries present all products for manual review, even at the same qty.
+		key = row.name if all_rows else qty
+		by_qty[key] = {"qty": qty, "rate": rate, "quotation_item": row.name,
+			"quotation_item_name": row.get("item_name") or "",
+			"unit_cost": flt(row.get("unit_cost")) / (flt(quote.get("conversion_rate")) or 1)}
+
+	def product(tier):
+		return _pricing_item_name(tier["quotation_item_name"]) if all_rows else ""
+
+	tiers = sorted(by_qty.values(), key=lambda t: (product(t), t["qty"]))
+	for _key, group in groupby(tiers, key=product):
+		group = list(group)
+		quantities = sorted({t["qty"] for t in group})
+		upper = {a: b - 1 for a, b in zip(quantities, quantities[1:])}
+		upper[quantities[-1]] = quantities[-1] + grace if grace is not None else 0
+		for tier in group:
+			qty = tier["qty"]
+			low = max(1, qty - grace) if grace is not None and qty == quantities[0] else qty
+			tier.update(min_qty=low, max_qty=upper[qty])
+	return tiers
+
+
+def _validate_bounded_tiers(tiers):
+	previous = None
+	for tier in sorted(tiers, key=lambda t: flt(t.get("min_qty"))):
+		low, high = flt(tier.get("min_qty")), flt(tier.get("max_qty"))
+		if not (low.is_integer() and high.is_integer() and 1 <= low <= high):
+			frappe.throw(_("Enter positive whole minimum and maximum quantities. Max Qty must be at least Min Qty."))
+		if previous is not None and low != previous + 1:
+			frappe.throw(_("Pricing ranges must be continuous. The next Min Qty must be {0}.").format(_fmt_q(previous + 1)))
+		previous = high
 
 
 @frappe.whitelist()
@@ -211,6 +268,8 @@ def create_qty_pricing_rules(fg_item, tiers, customer=None, currency=None,
 			frappe.throw("Every pricing tier must have a positive, finite per-item rate.")
 	cost_item = cost_item or frappe.db.get_value("Item", fg_item, "custom_cost_item") or ""
 
+	if automatic_pricing_grace() is not None:
+		_validate_bounded_tiers(tiers)
 	priority = max(1, min(20, int(flt(priority) or 10)))
 	valid_from = str(getdate(valid_from)) if valid_from else None
 	valid_upto = str(getdate(valid_upto)) if valid_upto else None
@@ -234,6 +293,11 @@ def create_qty_pricing_rules(fg_item, tiers, customer=None, currency=None,
 		):
 			frappe.delete_doc("Pricing Rule", pr.name, ignore_permissions=True, force=1)
 
+	return _insert_rules(fg_item, tiers, rule_customer, currency, valid_from, valid_upto, cost_item, priority)
+
+
+def _insert_rules(fg_item, tiers, rule_customer, currency, valid_from, valid_upto, cost_item, priority):
+	"""Private writer shared by the reviewer endpoint and verified new quotation FGs."""
 	tiers = sorted([t for t in tiers if flt(t.get("rate")) > 0], key=lambda t: flt(t.get("min_qty")))
 	created = []
 	for i, t in enumerate(tiers):
@@ -268,6 +332,7 @@ def create_qty_pricing_rules(fg_item, tiers, customer=None, currency=None,
 		pr.custom_auto_generated = 1
 		pr.custom_source_fg = fg_item
 		pr.custom_cost_item = cost_item
+		# Reviewer permission or the server-verified new FG policy authorizes this exact scope.
 		pr.insert(ignore_permissions=True)
 		created.append(pr.name)
 	return {"created": created, "count": len(created), "fg_item": fg_item, "priority": priority}

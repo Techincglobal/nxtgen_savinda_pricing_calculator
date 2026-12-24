@@ -31,7 +31,7 @@ function open(sourceDoc = {}, quoteResponse = null) {
 		show() {}
 		hide() { this.hidden = true; }
 	}
-	const context = {console, frappe: {
+	const context = {console, __: text => text, frappe: {
 		boot: {sysdefaults: {currency: "LKR"}}, datetime: {get_today: () => "2026-10-25"},
 		utils: {escape_html: value => value}, ui: {Dialog},
 		msgprint: value => messages.push(value), show_alert() {},
@@ -59,6 +59,17 @@ function open(sourceDoc = {}, quoteResponse = null) {
 		},
 		submit: () => dialog.options.primary_action({...dialog.values}),
 		fetch: () => dialog.options.fields.find(f => f.fieldname === "fetch_exchange_rates").click()};
+}
+
+{
+	const t = open({}, {quotation: "SQ", bounded: true, currency: "LKR",
+		tiers: [{min_qty: 9500, max_qty: 10500, rate: 12, unit_cost: 10}]});
+	const max = t.dialog.options.fields.find(f => f.fieldname === "tiers_0").fields.find(f => f.fieldname === "max_qty");
+	assert.equal(max.label, "Max Qty");
+	assert.equal(max.reqd, 1);
+	t.submit();
+	const sent = JSON.parse(t.calls.find(c => c.method.endsWith("create_qty_pricing_rules")).args.tiers);
+	assert.deepStrictEqual(sent, [{min_qty: 9500, max_qty: 10500, rate: 12}]);
 }
 
 {

@@ -130,7 +130,9 @@ def create(quotation, quotation_item, entry_key, values):
             costing_bundle=None if component else cs.name,
             pl_overrides=overrides,
         )
-    _store_links(quote, cs, component, result["item_code"])
+    # Automatic assembly creation has already linked both the quotation and Cost Sheet.
+    if result.get("approval_status") != "Approved":
+        _store_links(quote, cs, component, result["item_code"])
     quote.add_comment("Info", _("Created {0} FG {1} from the bundle quotation.").format(
         _("component") if component else _("assembled"), result["item_code"]))
     return result
